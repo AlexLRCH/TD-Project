@@ -30,7 +30,7 @@ export function makeHud(app) {
     for (const b of document.querySelectorAll('[data-diff]')) b.setAttribute('aria-pressed', b.dataset.diff === app.opts.difficulty);
     for (const b of document.querySelectorAll('[data-map]')) b.setAttribute('aria-pressed', b.dataset.map === app.opts.map); set($('mapDesc'), MAPS[app.opts.map].desc);
     $('loadBtn').hidden = !app.save; if (app.save) set($('loadBtn'), `Reprendre (vague ${app.save.wave})`); for (const s of document.querySelectorAll('.sound')) set(s, `Son : ${app.opts.sound ? 'activé' : 'coupé'}`);
-    if (ui.menu === 'end') { const won = game.phase === 'won'; set($('endTitle'), won ? 'Victoire !' : 'Le château est tombé'); set($('endText'), `${won ? `Brumeval est sauvé, avec ${game.lives} vies restantes.` : `Tu as tenu jusqu’à la vague ${game.wave}.`} ${game.kills} monstres abattus en difficulté ${DIFFICULTY[game.difficulty].name.toLowerCase()}.`); $('endlessBtn').hidden = !won; }
+    if (ui.menu === 'end') { const won = game.phase === 'won'; set($('endTitle'), won ? 'Victoire !' : game.map.maze ? 'La zone est tombée' : 'Le château est tombé'); set($('endText'), `${won ? `Brumeval est sauvé, avec ${game.lives} vies restantes.` : `Tu as tenu jusqu’à la vague ${game.wave}.`} ${game.kills} monstres abattus en difficulté ${DIFFICULTY[game.difficulty].name.toLowerCase()}.`); $('endlessBtn').hidden = !won; }
     $('toast').classList.toggle('show', !!ui.toast && !ui.menu); if (ui.toast) { set($('toastT'), ui.toast.text); set($('toastS'), ui.toast.sub || ''); }
   };
 }

@@ -5,7 +5,7 @@ Tower defense en réalité virtuelle pour Meta Quest, jouable aussi à la souris
 Deux modes de jeu :
 
 - **Classique** : les monstres suivent un sentier en contrebas, les tours se posent sur les hauteurs.
-- **Labyrinthe** : on construit dans l'arène même. Les monstres prennent toujours le trajet le plus court, qu'on allonge avec ses tours sans pouvoir le boucher.
+- **Labyrinthe** : on construit dans l'arène même. Les monstres sortent d'un portail en bas au centre et visent la zone bleue du fond, sur toute la largeur. Ils prennent toujours le trajet le plus court, qu'on allonge avec ses tours sans pouvoir le boucher. Un monstre qui atteint la zone coûte une vie et repart du portail.
 
 - Réglages (carte, tours, monstres, vagues, prix, intérêts, difficulté) : `js/config.js`
 - Règles : `js/game.js` · Trajet du labyrinthe : `js/maze.js` · Modèles 3D : `js/models.js` · Décor : `js/world.js` · Effets : `js/render.js`

@@ -1,7 +1,8 @@
 // Décor : île flottante, cases, château, portail, ciel.
 import * as THREE from 'three';
-import { COLS, ROWS, DECOR, RESERVED, FLOOR, WAYPOINTS, cellX, cellZ, vertX, vertZ, cellKey } from './config.js';
+import { COLS, ROWS, DECOR, RESERVED, FLOOR, ARENA, MAPS, WAYPOINTS, cellX, cellZ, vertX, vertZ, cellKey } from './config.js';
 import { LAND } from './game.js';
+import { SPAWN, ZONE } from './maze.js';
 import { Builder, C } from './models.js';
 
 let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -20,8 +21,8 @@ function rock(b, x, z, s = 1, y = 0) {
 }
 function bush(b, x, z, s = 1, y = 0) { for (let i = 0; i < 3; i++) b.add(ico((.13 + rnd() * .07) * s), [0x3f7f37, 0x4f9340, 0x356f35][i], x + (rnd() - .5) * .25 * s, y + .07 * s, z + (rnd() - .5) * .25 * s, { ry: rnd() * 6 }); }
 function fern(b, x, z, s = 1, y = 0) { const n = 5 + (rnd() * 3 | 0), a0 = rnd() * 6; for (let i = 0; i < n; i++) { const a = a0 + i / n * 6.28; b.add(cone(.035 * s, .3 * s, 3), i % 2 ? 0x6fb23c : 0x4f9636, x + Math.sin(a) * .1 * s, y + .09 * s, z + Math.cos(a) * .1 * s, { ry: a, rx: .95 }); } }
-let low = LAND.classique.low;         // cases creusées de la carte en cours de construction
-const isPath = (c, r) => c >= 0 && r >= 0 && c < COLS && r < ROWS && low.has(cellKey(c, r));
+let low = LAND.classique.low, top = 0;         // cases creusées et première rangée de la carte en cours de construction
+const isPath = (c, r) => c >= 0 && r >= top && c < COLS && r < ROWS && low.has(cellKey(c, r));
 const pathAtXZ = (x, z) => isPath(Math.floor(x + COLS / 2), Math.floor(z + ROWS / 2));
 
 const [GATE_X, GATE] = WAYPOINTS[WAYPOINTS.length - 1];
@@ -29,11 +30,11 @@ const [GATE_X, GATE] = WAYPOINTS[WAYPOINTS.length - 1];
 function trench(b, arena) {
   const ROCK = [0x8f8b82, 0x7d7971, 0x9d988c, 0x6e6a63];
   // Cœur plein sous l'herbe au bord du vide : aucun jour dans les angles des falaises.
-  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (!isPath(c, r) && [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]].some(([p, q]) => isPath(c + p, r + q))) b.add(box(.74, -FLOOR - .1, .74), 0x5c574f, cellX(c), FLOOR / 2 - .1, cellZ(r)).add(box(1, .1, 1), 0x54493c, cellX(c), FLOOR - .1, cellZ(r));
-  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (isPath(c, r)) {
+  for (let r = top; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (!isPath(c, r) && [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]].some(([p, q]) => isPath(c + p, r + q))) b.add(box(.74, -FLOOR - .1, .74), 0x5c574f, cellX(c), FLOOR / 2 - .1, cellZ(r)).add(box(1, .1, 1), 0x54493c, cellX(c), FLOOR - .1, cellZ(r));
+  for (let r = top; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (isPath(c, r)) {
     const x = cellX(c), z = cellZ(r); b.add(box(1, .1, 1), shade(0x54493c, .92 + rnd() * .16), x, FLOOR - .09, z);
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!isPath(c + dx, r + dz)) {
-      if (r === GATE && dz === -1 && (c === GATE_X || c === GATE_X - 1)) continue;      // la porte du château reste dégagée
+      if (!arena && r === GATE && dz === -1 && (c === GATE_X || c === GATE_X - 1)) continue;      // la porte du château reste dégagée
       const ex = x + dx * .5, ez = z + dz * .5, ry = Math.atan2(dx, dz), px = dz, pz = dx;    // (px, pz) : direction le long de la paroi
       const H = -FLOOR; b.add(new THREE.PlaneGeometry(1.04, H), shade(0x6a655c, .9 + rnd() * .2), ex - dx * .1, FLOOR / 2 - .05, ez - dz * .1, { ry: ry + Math.PI, rx: -.17 });   // seule la face visible
       for (let i = 0; i < 4; i++) { const t = -.38 + i * .25 + (rnd() - .5) * .12, h = .3 + rnd() * .22; b.add(ico(.5), shade(ROCK[rnd() * 4 | 0], .9 + rnd() * .2), ex + px * t - dx * .06, FLOOR * (.35 + rnd() * .35), ez + pz * t - dz * .06, { ry: ry + (rnd() - .5) * .5, rz: (rnd() - .5) * .5, s: [.34 + rnd() * .14, h * 2, .26 + rnd() * .1] }); }
@@ -44,8 +45,8 @@ function trench(b, arena) {
     }
   }
   if (arena) {      // arène : quatre dalles par case, en damier, pour lire où construire ; plus sombres là où c'est interdit
-    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (isPath(c, r)) for (let i = 0; i < 4; i++) {
-      const hex = arena.has(cellKey(c, r)) ? (c + r) % 2 ? 0x8d7c69 : 0x776a5d : 0x5a5058;
+    for (let r = top; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (isPath(c, r)) for (let i = 0; i < 4; i++) {
+      const k = cellKey(c, r), hex = arena.has(k) ? (c + r) % 2 ? 0x8d7c69 : 0x776a5d : ZONE.has(k) ? 0x4c5f6c : 0x5a5058;
       b.add(box(.46, .06, .46), shade(hex, .93 + rnd() * .13), cellX(c) + (i % 2 - .5) * .49, FLOOR - .03 + rnd() * .018, cellZ(r) + ((i >> 1) - .5) * .49, { ry: (rnd() - .5) * .04 });
     }
     return;
@@ -56,16 +57,16 @@ function trench(b, arena) {
     b.add(box(S * .92, .06, S * .92), shade([0x8a7a68, 0x7c6e60, 0x94836f, 0x72675c][rnd() * 4 | 0], .92 + rnd() * .14), x, FLOOR - .03 + rnd() * .022, z, { ry: Math.PI / 4 + (rnd() - .5) * .05 });
   }
 }
-// Contour de l'île, un peu irrégulier.
-const HX = COLS / 2 + 1.5, HZ = ROWS / 2 + 1.5;
+// Contour de l'île, un peu irrégulier. Son milieu recule quand la carte est plus longue.
+const midZ = () => top / 2, halfZ = () => (ROWS - top) / 2;
 function rim(a, k = 1) {
-  const c = Math.cos(a), s = Math.sin(a), n = 5, r = 1 / Math.pow(Math.abs(c / HX) ** n + Math.abs(s / HZ) ** n, 1 / n);
+  const HX = COLS / 2 + 1.5, HZ = halfZ() + 1.5, c = Math.cos(a), s = Math.sin(a), n = 5, r = 1 / Math.pow(Math.abs(c / HX) ** n + Math.abs(s / HZ) ** n, 1 / n);
   const w = 1 + .035 * Math.sin(a * 5 + 1) + .025 * Math.sin(a * 11);
-  return [c * r * w * k, s * r * w * k];
+  return [c * r * w * k, midZ() + s * r * w * k];
 }
 
 function island(b) {
-  const GX = COLS / 2, GZ = ROWS / 2, corner = Math.atan2(GZ, GX), A = [...Array.from({ length: 56 }, (_, i) => i / 56 * Math.PI * 2 + .02), corner, Math.PI - corner, Math.PI + corner, 2 * Math.PI - corner].sort((a, b) => a - b);
+  const GX = COLS / 2, GZ = halfZ(), corner = Math.atan2(GZ, GX), A = [...Array.from({ length: 56 }, (_, i) => i / 56 * Math.PI * 2 + .02), corner, Math.PI - corner, Math.PI + corner, 2 * Math.PI - corner].sort((a, b) => a - b);
   const N = A.length, rings = [[1, -.02, 0x5f9a3c], [1.0, -.4, 0x8a6a48], [.96, -1.6, 0x7a5c45], [.7, -2.5, 0x6a5048], [.42, -3.7, 0x5b4650], [.12, -4.9, 0x4c3e50]];
   const P = rings.map(([k, y], j) => Array.from({ length: N }, (_, i) => {
     const [x, z] = rim(A[i], k * (j > 1 ? .9 + rnd() * .2 : 1)); return [x, y + (j > 1 ? (rnd() - .5) * .7 : 0), z];
@@ -76,7 +77,7 @@ function island(b) {
     tri(P[j][i], P[j][n], P[j + 1][i], hex); tri(P[j][n], P[j + 1][n], P[j + 1][i], hex);
   }
   // Dessus : un anneau d'herbe autour du quadrillage, pour laisser la tranchée ouverte.
-  const inner = A.map(a => { const c = Math.cos(a), s = Math.sin(a), k = Math.min(GX / Math.max(1e-6, Math.abs(c)), GZ / Math.max(1e-6, Math.abs(s))); return [c * k, -.02, s * k]; });
+  const inner = A.map(a => { const c = Math.cos(a), s = Math.sin(a), k = Math.min(GX / Math.max(1e-6, Math.abs(c)), GZ / Math.max(1e-6, Math.abs(s))); return [c * k, -.02, midZ() + s * k]; });
   for (let i = 0; i < N; i++) { const n = (i + 1) % N, hex = i % 2 ? 0x5f9a3c : 0x5a9439; tri(inner[i], P[0][n], P[0][i], hex); tri(inner[i], inner[n], P[0][n], hex); }
 }
 
@@ -106,16 +107,28 @@ function portal(b) {
   for (const s of [-1, 1]) b.add(cone(.15, .85, 5), 0x3b3348, PX, PY + .72, PZ + s * 1.02, { rx: s * .4 }).add(new THREE.OctahedronGeometry(.11), C.violetL, PX + .24, PY - .1, PZ + s * .92, { glow: 1 });
   b.add(new THREE.OctahedronGeometry(.15), C.violetL, PX + .2, PY + .95, PZ, { glow: 1 });
 }
+// Labyrinthe : le portail est un puits à plat dans le sol, pour ne rien cacher au joueur.
+function pit(b) {
+  const [x, z] = SPAWN; for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2; b.add(box(.36, .13, .2), i % 2 ? 0x4a4058 : 0x5e5270, x + Math.sin(a) * .9, FLOOR + .03, z + Math.cos(a) * .9, { ry: a, s: 1 + (i % 3) * .07 }); }
+  for (const s of [-1, 1]) for (const [d, h] of [[.8, .5], [-.8, .34]]) b.add(cone(.12, h, 5), 0x3b3348, x + s * .84, FLOOR + h / 2, z + d, { rz: s * -.2 }).add(new THREE.OctahedronGeometry(.1), C.violetL, x + s * .84, FLOOR + h + .06, z + d, { glow: 1 });
+}
+// La zone à défendre, au fond : des cristaux le long de la falaise et une borne à chaque bout de la ligne.
+const [ZX0, ZX1, ZR0, ZR1] = ARENA.zone, ZL = vertX(ZX0), ZR = vertX(ZX1), ZB = vertZ(ZR0), ZF = vertZ(ZR1);
+function sanctuary(b) {
+  const gem = (x, z, h, lean = 0) => b.add(new THREE.OctahedronGeometry(.5), [0x58c8f0, 0x8fe4ff, 0x3a9fd8][rnd() * 3 | 0], x, FLOOR + h * .42, z, { s: [h * .34, h, h * .34], ry: rnd() * 6, rz: lean, glow: .55 });
+  for (let i = 0; i < 7; i++) { const x = ZL + 1 + i * (ZR - ZL - 2) / 6, big = i % 2 ? .8 : 1.25; gem(x, ZB + .42, big); gem(x - .27, ZB + .5, big * .6, .35); gem(x + .25, ZB + .56, big * .5, -.35); rock(b, x + .1, ZB + .34, .8, FLOOR); }
+  for (const s of [-1, 1]) { const x = s * (ZR - .32); b.add(cyl(.2, .26, .5, 6), C.stone, x, FLOOR + .25, ZF - .3).add(cyl(.26, .2, .1, 6), C.stoneL, x, FLOOR + .52, ZF - .3); b.add(new THREE.OctahedronGeometry(.19), 0x8fe4ff, x, FLOOR + .82, ZF - .3, { s: [.8, 1.3, .8], glow: .8 }); }
+}
 
 // Le relief d'un mode de jeu, en un seul objet.
 function land(id) {
-  const b = new Builder(), maze = id === 'labyrinthe'; seed = 7; low = LAND[id].low; const kept = new Set(RESERVED.map(([c, r]) => cellKey(c, r)));
+  const b = new Builder(), maze = id === 'labyrinthe'; seed = 7; low = LAND[id].low; top = MAPS[id].top;
   island(b);
-  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+  for (let r = top; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
     const k = cellKey(c, r), x = cellX(c), z = cellZ(r), v = .95 + rnd() * .1;
     if (low.has(k)) continue;
     b.add(box(1, .16, 1), shade(maze ? 0x63a23a : (c + r) % 2 ? 0x6fae42 : 0x62a03a, v), x, -.05, z);     // damier discret pour lire les cases
-    if (maze && !kept.has(k)) { const q = rnd(); if (r === ROWS - 1) { if (q < .5) bush(b, x, z + .2, 1.1, .03); else if (q < .7) fern(b, x, z, 1.2, .03); } else if (q < .5) tree(b, x, z, 1 + rnd() * .4, .03); else if (q < .65) rock(b, x, z, 1.1, .03); else if (q < .85) bush(b, x, z, 1.2, .03); }
+    if (maze) { const q = rnd(); if (r === ROWS - 1) { if (q < .5) bush(b, x, z + .2, 1.1, .03); else if (q < .7) fern(b, x, z, 1.2, .03); } else if (q < .5) tree(b, x, z, 1 + rnd() * .4, .03); else if (q < .65) rock(b, x, z, 1.1, .03); else if (q < .85) bush(b, x, z, 1.2, .03); }
     for (let i = 0; i < 2; i++) if (rnd() < .5) b.add(cone(.03, .13, 3), [0x8fd050, 0x55903a][i], x + (rnd() - .5) * .9, .08, z + (rnd() - .5) * .9, { rx: (rnd() - .5) * .5 });
     if (rnd() < .12) b.add(ico(.035), [0xffe27a, 0xff9ab0, 0xffffff][rnd() * 3 | 0], x + (rnd() - .5) * .8, .07, z + (rnd() - .5) * .8, { glow: .2 });
   }
@@ -124,18 +137,18 @@ function land(id) {
   if (!maze) for (const [c, r] of DECOR.rock) rock(b, cellX(c), cellZ(r), 1.25, .03);
   for (let i = 0; i < 78; i++) {
     const a = i / 78 * Math.PI * 2, [x, z] = rim(a, .905 + rnd() * .055);
-    if (Math.abs(x) < COLS / 2 + .2 && Math.abs(z) < ROWS / 2 + .2) continue;
+    if (Math.abs(x) < COLS / 2 + .2 && Math.abs(z - midZ()) < halfZ() + .2) continue;
     // Devant le joueur, seulement des buissons bas : rien ne doit cacher la carte.
     if (z > ROWS / 2 - 1) rnd() < .6 ? bush(b, x, z, 1.1 + rnd() * .5, -.02) : rnd() < .5 ? rock(b, x, z, .8, -.02) : fern(b, x, z, 1.3, -.02);
     else rnd() < .8 ? tree(b, x, z, .9 + rnd() * .6, -.02) : rock(b, x, z, 1, -.02);
   }
-  castle(b); portal(b); return b.build();
+  if (maze) { pit(b); sanctuary(b); } else { castle(b); portal(b); } return b.build();
 }
 
 export function makeWorld(material) {
   const group = new THREE.Group(), lands = {};
   // Chaque relief est construit à la première utilisation, puis gardé.
-  const show = id => { if (!lands[id]) { const m = lands[id] = new THREE.Mesh(land(id), material); m.receiveShadow = m.castShadow = true; group.add(m); } for (const k in lands) lands[k].visible = k === id; };
+  const show = id => { if (!lands[id]) { const m = lands[id] = new THREE.Mesh(land(id), material); m.receiveShadow = m.castShadow = true; group.add(m); } for (const k in lands) lands[k].visible = k === id; const maze = id === 'labyrinthe'; zone.visible = maze; if (maze) { swirl.position.set(SPAWN[0], FLOOR + .035, SPAWN[1]); swirl.rotation.set(-Math.PI / 2, 0, 0); } else { swirl.position.set(PX, PY, PZ); swirl.rotation.set(0, Math.PI / 2, 0); } };
 
   // Petits îlots et nuages autour.
   const f = new Builder();
@@ -151,8 +164,18 @@ export function makeWorld(material) {
     fragmentShader: `varying vec2 p;uniform float t;void main(){float r=length(p),a=atan(p.y,p.x);float s=.5+.5*sin(a*3.+r*9.-t*3.5);float s2=.5+.5*sin(a*2.-r*13.+t*2.2);
       vec3 c=mix(vec3(.10,.02,.26),vec3(.62,.24,1.),s*.75);c=mix(c,vec3(1.,.72,1.),pow(s2*s,3.)*.8);gl_FragColor=vec4(c,smoothstep(1.,.86,r));\n#include <colorspace_fragment>\n}`,
   }));
-  swirl.position.set(PX, PY, PZ); swirl.rotation.y = Math.PI / 2; group.add(swirl);
-  return { group, show, update(t) { swirl.material.uniforms.t.value = t; islets.position.y = Math.sin(t * .4) * .15; } };
+  group.add(swirl);
+  // Zone à défendre : une nappe de lumière bleue sur toute la largeur, qui rougit là où un monstre passe.
+  const zone = new THREE.Mesh(new THREE.PlaneGeometry(ZR - ZL, ZF - ZB).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, uniforms: { t: { value: 0 }, hit: { value: 0 }, hx: { value: 0 } },
+    vertexShader: 'varying vec2 p;void main(){p=vec2(position.x,uv.y);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader: `varying vec2 p;uniform float t,hit,hx;void main(){float y=p.y*2.;float wave=pow(.5+.5*sin(y*6.-t*2.2),6.);float line=smoothstep(.14,.06,y),glow=exp(-y*1.7);vec2 q=vec2(abs(fract(p.x+.5)-.5),y-.62);float dots=smoothstep(.07,.04,abs(q.x*1.1+q.y))*step(q.x,.3);
+      vec3 c=mix(vec3(.07,.30,.85),vec3(.30,.80,1.),max(wave*.55,glow));c=mix(c,vec3(.88,.98,1.),max(line,dots*.75));float a=.34+.16*wave+.38*glow+line*.4+dots*.35;
+      float k=hit*smoothstep(3.2+hit*1.5,.2,abs(p.x-hx));c=mix(c,vec3(1.,.16,.08),k);a=mix(a,.95,k*.8);gl_FragColor=vec4(c,min(a,1.));\n#include <colorspace_fragment>\n}`,
+  }));
+  zone.position.set((ZL + ZR) / 2, FLOOR + .03, (ZF + ZB) / 2); zone.renderOrder = 1; zone.visible = false; group.add(zone);
+  const Z = zone.material.uniforms; let last = 0;
+  return { group, show, breach(x) { Z.hit.value = 1; Z.hx.value = x; }, update(t) { Z.t.value = t; Z.hit.value = Math.max(0, Z.hit.value - Math.min(.1, t - last) * .8); last = t; swirl.material.uniforms.t.value = t; islets.position.y = Math.sin(t * .4) * .15; } };
 }
 
 // Le ciel reste fixe par rapport au joueur même quand il déplace la carte : c'est ce qui évite le mal de mer.

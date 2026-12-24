@@ -1,5 +1,6 @@
 // Réglages du jeu : carte, tours, monstres, vagues. Tout l'équilibrage est ici.
 export const COLS = 16, ROWS = 12;
+export const TOP = -4;                // première rangée : le labyrinthe est plus long, il ajoute les rangées -4 à -1 au fond
 
 // Le chemin est creusé un étage plus bas que l'herbe où se construisent les tours.
 export const FLOOR = -.9;             // hauteur du fond du chemin (l'herbe est à 0)
@@ -15,14 +16,16 @@ export const DECOR = {
   rock: [[6, 0], [4, 11], [15, 8], [0, 7]],
 };
 // Mode labyrinthe : l'arène, au niveau du chemin. Rectangles de cases [x0, x1, y0, y1], bornes de fin exclues.
-export const ARENA = { spawn: [0, 10], gate: [14, 3], rects: [[1, 12, 1, 3], [1, 15, 3, 11]], hall: [0, 1, 9, 11], porch: [13, 15, 3, 4] };
+// Les monstres sortent du portail (`hall`), en bas au centre, et visent la zone (`zone`), au fond sur toute la largeur.
+export const ARENA = { spawn: [8, 10], floor: [1, 15, -3, 11], hall: [7, 9, 9, 11], zone: [1, 15, -3, -1] };
 export const RESERVED = [0, 1, 2].flatMap(r => [12, 13, 14, 15].map(c => [c, r]));
 
 export const vertX = x => x - COLS / 2;
 export const vertZ = y => y - ROWS / 2;
 export const cellX = c => c - (COLS - 1) / 2;
 export const cellZ = r => r - (ROWS - 1) / 2;
-export const cellKey = (c, r) => r * COLS + c;
+export const cellKey = (c, r) => (r - TOP) * COLS + c;
+export const cellAt = k => [k % COLS, (k / COLS | 0) + TOP];
 
 export const MAX_LEVEL = 4;
 
@@ -74,10 +77,10 @@ const LIGHT = {
   givre: light('givre', 25, 3, { slow: [.2, ...TOWERS.givre.slow.slice(1)] }), arcane: light('arcane', 45, 18), foudre: light('foudre', 50, 8),
 };
 
-// Modes de jeu. `defs` : les tours du mode ; vie des monstres : `hp` au début, `hpEnd` à la vague 20, `fly` pour les volants ; `gold` : or en plus au départ.
+// Modes de jeu. `v` : version de la carte, pour les sauvegardes ; `top` : première rangée ; `defs` : les tours du mode ; vie des monstres : `hp` au début, `hpEnd` à la vague 20, `fly` pour les volants ; `gold` : or en plus au départ.
 export const MAPS = {
-  classique: { name: 'Classique', desc: 'Les monstres suivent un sentier, tes tours le dominent.', base: 0, hp: 1, hpEnd: 1, fly: 1, gold: 0, defs: TOWERS },
-  labyrinthe: { name: 'Labyrinthe', desc: 'Bâtis sur le chemin même pour l’allonger, sans jamais le boucher.', maze: true, base: FLOOR, hp: .65, hpEnd: 1.35, fly: .4, gold: 60, defs: LIGHT },
+  classique: { name: 'Classique', desc: 'Les monstres suivent un sentier, tes tours le dominent.', v: 2, top: 0, base: 0, hp: 1, hpEnd: 1, fly: 1, gold: 0, defs: TOWERS },
+  labyrinthe: { name: 'Labyrinthe', desc: 'Bâtis sur le chemin même pour l’allonger, sans jamais le boucher.', maze: true, v: 3, top: TOP, base: FLOOR, hp: .55, hpEnd: 1.25, fly: .36, gold: 60, defs: LIGHT },
 };
 export const mapOf = id => MAPS[id] ? id : 'classique';
 

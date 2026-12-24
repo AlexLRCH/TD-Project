@@ -1,34 +1,47 @@
 // Mode labyrinthe : solidité du trajet, puis équilibrage par des robots. node test/maze.mjs [facile|normal|difficile] [parties]
-import { Game, LAND } from '../js/game.js';
-import { COLS, MAPS, TOWER_IDS, cellX, cellZ } from '../js/config.js';
-import { standing } from '../js/maze.js';
+import { Game, LAND, EMERGE, migrate } from '../js/game.js';
+import { MAPS, TOWER_IDS, cellX, cellZ, cellAt } from '../js/config.js';
+import { keyAt, ZONE, SPAWN, GOAL_Z } from '../js/maze.js';
 const TOWERS = MAPS.labyrinthe.defs; let ko = 0; const check = (n, v, x = '') => { if (!v) ko++; console.log(v ? 'ok ' : 'KO ', n, x); };
-const spots = [...LAND.labyrinthe.build].map(k => [k % COLS, k / COLS | 0]), pick = a => a[Math.random() * a.length | 0];
+const spots = [...LAND.labyrinthe.build].map(cellAt), pick = a => a[Math.random() * a.length | 0];
 
 // ---- Solidité ----
 if (process.argv[4] !== 'robots') {
 {
   const g = new Game(); g.reset('normal', 'labyrinthe'); const l0 = g.route.len; g.gold = 1e9;
-  for (let c = 1; c <= 13; c++) g.build('archer', c, 9); const l1 = g.route.len; check('un mur d’archers allonge le trajet', l1 > l0 + 6, `${l0.toFixed(1)} → ${l1.toFixed(1)}`);
-  let why = ''; const f = (t, d) => { if (t === 'deny') why = d.why; }; g.on(f); const n = g.towers.size; g.build('archer', 14, 9); check('boucher le passage est refusé', why === 'block' && g.towers.size === n, why);
-  why = ''; g.build('archer', 13, 3); check('la porte reste libre', why === 'cell'); const gold = g.gold; g.build('canon', 5, 9); check('une tour remplace un archer, au prix de la différence', g.towerAt(5, 9).type === 'canon' && gold - g.gold === 15 && g.route.len === l1); why = ''; g.build('givre', 5, 9); check('mais pas les autres tours', why === 'cell');
-  g.callWave(); why = ''; g.sell(g.towerAt(5, 9)); check('pas de vente pendant une vague', why === 'sell' && !!g.towerAt(5, 9));
+  for (let c = 1; c <= 13; c++) g.build('archer', c, 8); const l1 = g.route.len; check('un mur d’archers allonge le trajet', l1 > l0 + 5, `${l0.toFixed(1)} → ${l1.toFixed(1)}`);
+  let why = ''; const f = (t, d) => { if (t === 'deny') why = d.why; }; g.on(f); const n = g.towers.size; g.build('archer', 14, 8); check('boucher le passage est refusé', why === 'block' && g.towers.size === n, why);
+  why = ''; g.build('archer', 5, -2); check('on ne construit pas dans la zone', why === 'cell'); why = ''; g.build('archer', 7, 10); check('ni sur le portail', why === 'cell'); const gold = g.gold; g.build('canon', 5, 8); check('une tour remplace un archer, au prix de la différence', g.towerAt(5, 8).type === 'canon' && gold - g.gold === 15 && g.route.len === l1); why = ''; g.build('givre', 5, 8); check('mais pas les autres tours', why === 'cell');
+  g.callWave(); why = ''; g.sell(g.towerAt(5, 8)); check('pas de vente pendant une vague', why === 'sell' && !!g.towerAt(5, 8));
+}
+{
+  // Arrivée dans la zone : une vie, quel que soit le monstre, puis retour au portail avec les mêmes blessures.
+  const g = new Game(); g.reset('normal', 'labyrinthe'); check('départ en bas au centre, zone sur toute la largeur au fond', SPAWN[0] === 0 && SPAWN[1] > 3 && ZONE.size === 28 && g.route.pts.every(p => p[0] === 0));
+  for (const type of ['gobelin', 'brute', 'colosse', 'gargouille', 'dragon']) {
+    g.callWave(); g.queue = []; g.enemies = []; g.shots = []; g.spawn({ type, wave: 1 }); const e = g.enemies[0], v0 = g.lives; e.hp = e.max * .4; let far = 0, seen = null; g.on((t, d) => { if (t === 'leak' && d === e) seen = [e.z, g.lives]; });
+    for (let i = 0; i < 1500 && !seen; i++) { g.step(.033); far = Math.min(far, e.z); }
+    check(type + ' : une vie, puis retour au portail', seen && seen[0] <= GOAL_Z + .02 && seen[1] === v0 - 1 && g.lives === v0 - 1 && g.enemies[0] === e && !e.dead && e.hp === e.max * .4 && Math.hypot(e.x - SPAWN[0], e.z - SPAWN[1]) < .7 && g.pendingWaves.length > 0);
+    g.hit(e, 1e9, 'phys'); g.step(.033); check('  la vague finit une fois le monstre tué', !g.pendingWaves.length); g.countdown = null;
+  }
+  { const h = new Game(); h.reset('normal', 'labyrinthe'); h.gold = 1e6; for (const c of [6, 9]) h.build('archer', c, 9); h.callWave(); h.queue = []; h.spawn({ type: 'gobelin', wave: 1 }); const e = h.enemies[0]; let first = null; h.on((t, d) => { if (t === 'shoot' && first === null) first = h.time - e.born; }); for (let i = 0; i < 60; i++) h.step(.033); check('pas de tir avant la sortie du portail', first !== null && first >= EMERGE - 1e-6, first?.toFixed(2) + ' s'); }
+  g.lives = 1; g.callWave(); g.queue = []; g.spawn({ type: 'loup', wave: 1 }); for (let i = 0; i < 1500 && g.phase === 'play'; i++) g.step(.033); check('plus de vie : partie perdue', g.phase === 'lost' && g.lives === 0);
+  const s = migrate({ v: 2, map: 'labyrinthe', difficulty: 'normal', gold: 100, lives: 12, wave: 7, towers: [['archer', 3, 9, 1], ['canon', 4, 9, 2]] }), h = new Game(); h.load(s); check('ancienne sauvegarde : progression gardée, tours remboursées', h.gold === 100 + 15 + TOWERS.canon.cost + TOWERS.canon.up[0] && h.wave === 7 && h.lives === 12 && !h.towers.size, h.gold);
 }
 {
   // Constructions au hasard en pleine vague, monstres increvables : personne ne doit traverser une tour, rester coincé ou se perdre.
   let through = 0, stuck = 0, built = 0, denied = 0, leaks = 0, spawned = 0, lost = 0;
   for (let run = 0; run < 25; run++) {
-    const g = new Game(); g.reset('facile', 'labyrinthe'); g.gold = 1e9; g.lives = 1e9; g.on((t, d) => { if (t === 'deny' && d.why === 'block') denied++; if (t === 'leak') leaks++; if (t === 'spawn') { spawned++; d.hp = d.max = 1e15; } });
+    const g = new Game(); g.reset('facile', 'labyrinthe'); g.gold = 1e9; g.lives = 1e9; g.on((t, d) => { if (t === 'deny' && d.why === 'block') denied++; if (t === 'leak') { leaks++; d.dead = true; } if (t === 'spawn') { spawned++; d.hp = d.max = 1e15; } });
     for (const e of [1, 2, 3, 4, 5, 6]) { g.wave = e - 1; g.callWave(); for (const q of g.queue) q.at = g.time + Math.random() * 25; g.queue.sort((a, b) => a.at - b.at);
       for (let i = 0; i < 6000 && g.pendingWaves.length; i++) {
         if (i < 900 && Math.random() < .12 && g.towers.size < 95) { const [c, r] = pick(spots); if (g.build('archer', c, r)) built++; }
         g.step(.033); g.countdown = null;
-        for (const e of g.enemies) if (!e.def.fly) { if (g.towers.has(standing(e.x, e.z))) through++; if (!Number.isFinite(e.rest) || !e.path) lost++; }
+        for (const e of g.enemies) if (!e.def.fly) { if (g.towers.has(keyAt(e.x, e.z))) through++; if (!Number.isFinite(e.rest) || !e.path) lost++; }
       }
       if (g.enemies.length) stuck++; g.enemies = []; g.pendingWaves = []; g.queue = [];
     }
   }
-  check('aucun monstre dans une tour', !through, through); check('aucun monstre coincé ou perdu', !stuck && !lost, `${stuck} ${lost}`); check('tous arrivent à la porte', leaks === spawned, `${leaks}/${spawned}, ${built} murs posés, ${denied} blocages refusés`);
+  check('aucun monstre dans une tour', !through, through); check('aucun monstre coincé ou perdu', !stuck && !lost, `${stuck} ${lost}`); check('tous arrivent dans la zone', leaks === spawned, `${leaks}/${spawned}, ${built} murs posés, ${denied} blocages refusés`);
 }
 {
   const g = new Game(); g.reset('normal', 'labyrinthe'); g.gold = 1e9; for (const [c, r] of spots) if (Math.random() < .5) g.build(pick(TOWER_IDS), c, r); g.wave = 3; const s = JSON.parse(JSON.stringify(g.serialize())), h = new Game(); h.load(s); check('sauvegarde : même labyrinthe', h.mapId === 'labyrinthe' && h.towers.size === g.towers.size && Math.abs(h.route.len - g.route.len) < 1e-6);
@@ -39,7 +52,7 @@ if (process.argv[4] !== 'robots') {
 
 // ---- Équilibrage ----
 const row = (r, a, b) => { const o = []; for (let c = a; a < b ? c <= b : c >= b; c += Math.sign(b - a)) o.push([c, r]); return o; };
-const SNAKE = [...row(9, 1, 13), ...row(7, 14, 2), ...row(5, 1, 13)], SHORT = [...row(8, 1, 13), ...row(5, 14, 2)];
+const SNAKE = [...row(8, 1, 13), ...row(6, 14, 2), ...row(4, 1, 13), ...row(2, 14, 2), ...row(0, 1, 13)], SHORT = [...row(7, 1, 13), ...row(3, 14, 2)];
 const MIX = ['archer', 'archer', 'canon', 'givre', 'archer', 'canon', 'arcane', 'foudre', 'forge', 'canon', 'givre', 'arcane', 'foudre', 'archer', 'canon', 'arcane'];
 const bots = {
   serpent: { plan: SNAKE, mix: MIX, up: .5 }, deuxCouloirs: { plan: SHORT, mix: MIX, up: .5 },

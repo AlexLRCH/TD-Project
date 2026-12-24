@@ -1,9 +1,9 @@
 // Règles du jeu, sans aucun affichage : peut tourner seul (voir test/sim.mjs).
 import {
-  COLS, ROWS, WAYPOINTS, DECOR, RESERVED, FLOOR, LANE, TOWER_SCALE, cellX, cellZ, vertX, vertZ, cellKey, TOWERS, ENEMIES, DIFFICULTY,
+  COLS, ROWS, TOP, WAYPOINTS, DECOR, RESERVED, FLOOR, LANE, TOWER_SCALE, cellX, cellZ, vertX, vertZ, cellKey, cellAt, TOWERS, ENEMIES, DIFFICULTY,
   waveGroups, waveHp, waveBonus, bountyScale, LAST_WAVE, BREAK_TIME, SELL_RATIO, INTEREST, INTEREST_TIME, MAPS, mapOf, maxLevel,
 } from './config.js';
-import { makeField, trace, length, advance, standing, ARENA_CELLS, HALL, PORCH, SPAWN, GOAL } from './maze.js';
+import { makeField, trace, length, advance, keyAt, ARENA_CELLS, HALL, ZONE, SPAWN, GOAL_Z } from './maze.js';
 
 // ---- Chemin lissé, échantillonné à pas constant ----
 const STEP = .05;
@@ -30,6 +30,7 @@ export const PATH = (() => {
   return pts;
 })();
 export const PATH_LEN = (PATH.length - 1) * STEP;
+export const EMERGE = .5;              // labyrinthe : secondes pour sortir du portail
 
 // Position sur le chemin à la distance d, décalée de `lane` sur le côté.
 export function pathAt(d, lane, out) {
@@ -50,19 +51,18 @@ WAYPOINTS.forEach(([x, y], i) => {
 });
 export const BLOCKED = new Set([...DECOR.tree, ...DECOR.rock, ...RESERVED].map(([c, r]) => cellKey(c, r)));
 // Par mode : cases creusées, et cases où l'on peut construire.
-const grid = Array.from({ length: COLS * ROWS }, (_, k) => k);
+const grid = Array.from({ length: COLS * (ROWS - TOP) }, (_, k) => k);
 export const LAND = {
-  classique: { low: PATH_CELLS, build: new Set(grid.filter(k => !PATH_CELLS.has(k) && !BLOCKED.has(k))) },
-  labyrinthe: { low: ARENA_CELLS, build: new Set(grid.filter(k => ARENA_CELLS.has(k) && !HALL.has(k) && !PORCH.has(k))) },
+  classique: { low: PATH_CELLS, build: new Set(grid.filter(k => cellAt(k)[1] >= 0 && !PATH_CELLS.has(k) && !BLOCKED.has(k))) },
+  labyrinthe: { low: ARENA_CELLS, build: new Set(grid.filter(k => ARENA_CELLS.has(k) && !HALL.has(k) && !ZONE.has(k))) },
 };
 
 // Une sauvegarde faite sur l'ancienne carte garde son avancée ; les tours, qui n'ont plus leur place, sont remboursées.
-export const SAVE_VERSION = 2;
 export function migrate(s) {
-  if (!s || s.v === SAVE_VERSION) return s;
-  let gold = s.gold;
-  for (const [type, , , level] of s.towers || []) if (TOWERS[type]) { gold += TOWERS[type].cost; for (let i = 1; i < level; i++) gold += TOWERS[type].up[i - 1]; }
-  return { ...s, v: SAVE_VERSION, gold, towers: [] };
+  if (!s || s.v === MAPS[mapOf(s.map)].v) return s;
+  const { v, defs } = MAPS[mapOf(s.map)]; let gold = s.gold;
+  for (const [type, , , level] of s.towers || []) if (defs[type]) { gold += defs[type].cost; for (let i = 1; i < level; i++) gold += defs[type].up[i - 1]; }
+  return { ...s, v, gold, towers: [] };
 }
 
 export class Game {
@@ -82,7 +82,7 @@ export class Game {
   }
 
   // ---- Construction ----
-  inGrid(c, r) { return c >= 0 && r >= 0 && c < COLS && r < ROWS; }
+  inGrid(c, r) { return c >= 0 && r >= this.map.top && c < COLS && r < ROWS; }
   isFree(c, r) {
     const k = cellKey(c, r);
     return this.inGrid(c, r) && this.land.build.has(k) && !this.towers.has(k);
@@ -137,7 +137,7 @@ export class Game {
     this.field = makeField(this.towers); this.route = this.routeOf(this.field);
     for (const e of this.enemies) if (!e.def.fly) this.lead(e);
   }
-  routeOf(field) { const pts = trace(field, SPAWN[0] + .5, SPAWN[1] + .5); return pts && { pts: [[SPAWN[0], SPAWN[1] + .5], [SPAWN[0] + .5, SPAWN[1] + .5], ...pts], len: .5 + length(SPAWN[0] + .5, SPAWN[1] + .5, pts) }; }
+  routeOf(field) { const pts = trace(field, ...SPAWN); return pts && { pts: [SPAWN, ...pts], len: length(...SPAWN, pts) }; }
   lead(e) { e.path = trace(this.field, e.x, e.z, e.ox, e.oz); e.i = 0; e.rest = length(e.x, e.z, e.path); }
   // Ce que deviendrait le trajet avec une construction en (c, r). Gardé en mémoire tant que rien ne change.
   preview(c, r) {
@@ -146,7 +146,7 @@ export class Game {
     return this.peek = {
       k, route: this.routeOf(field),
       busy: () => walkers().some(e => Math.abs(e.x - cellX(c)) < .62 && Math.abs(e.z - cellZ(r)) < .62),
-      ok() { return !!this.route && walkers().every(e => field.dist[standing(e.x, e.z)] < Infinity); },
+      ok() { return !!this.route && walkers().every(e => field.dist[keyAt(e.x, e.z)] < Infinity); },
     };
   }
   refreshAuras() {
@@ -182,11 +182,23 @@ export class Game {
       slow: 0, slowUntil: 0, flash: 0, healT: Math.random() * 2, dead: false, bounty: Math.max(1, Math.round(def.bounty * bountyScale(wave))),
       y: FLOOR + (def.fly || 0), phase: Math.random() * 6,
     };
-    if (this.map.maze) {
-      Object.assign(e, { x: SPAWN[0] + .05, z: SPAWN[1] + (def.boss ? .5 : e.lane), ox: def.boss ? 0 : (Math.random() - .5) * .34, oz: def.boss ? 0 : (Math.random() - .5) * .34 });
-      if (def.fly) { e.y += .45; e.path = [[GOAL[0] + e.ox * 3, GOAL[1]]]; e.i = 0; e.rest = length(e.x, e.z, e.path); } else this.lead(e);      // les volants vont tout droit
-    } else pathAt(0, e.lane, e);
+    if (this.map.maze) { Object.assign(e, { ox: def.boss ? 0 : (Math.random() - .5) * .34, oz: def.boss ? 0 : (Math.random() - .5) * .34 }); if (def.fly) e.y += .45; this.emerge(e); } else pathAt(0, e.lane, e);
     this.enemies.push(e); this.emit('spawn', e);
+  }
+  // Labyrinthe : le monstre sort du portail, la première fois ou après avoir atteint la zone.
+  emerge(e) {
+    const a = Math.random() * 6.28, q = e.def.boss ? 0 : Math.sqrt(Math.random()) * .55;
+    Object.assign(e, { x: SPAWN[0] + Math.cos(a) * q, z: SPAWN[1] + Math.sin(a) * q, tx: 0, tz: -1, slowUntil: 0, born: this.time });
+    if (e.def.fly) { e.path = [[e.x * 3, GOAL_Z]]; e.i = 0; e.rest = length(e.x, e.z, e.path); } else this.lead(e);      // les volants vont tout droit
+    e.d = -e.rest;
+  }
+  // Un monstre est arrivé. Classique : il disparaît. Labyrinthe : il coûte une vie, puis repart du portail avec les blessures qu'il a déjà.
+  arrive(e) {
+    e.dead = !this.map.maze; this.lives = Math.max(0, this.lives - (this.map.maze ? 1 : e.def.lives)); this.emit('leak', e);
+    if (!this.lives) { this.phase = 'lost'; this.emit('lost', {}); return; }
+    if (e.dead) return;
+    for (const s of this.shots) if (s.target === e) s.target = { def: e.def, dead: true };      // les tirs en vol finissent leur course ici, sans le suivre
+    this.emerge(e); this.emit('respawn', e);
   }
 
   // ---- Boucle ----
@@ -209,10 +221,7 @@ export class Game {
         for (const o of this.enemies) if (o !== e && !o.dead && o.hp < o.max && Math.hypot(o.x - e.x, o.z - e.z) < 1.7) { o.hp = Math.min(o.max, o.hp + o.max * e.def.heal); any = true; }
         if (any) this.emit('heal', e);
       }
-      if (this.map.maze ? e.rest <= .01 : e.d >= PATH_LEN) {
-        e.dead = true; this.lives = Math.max(0, this.lives - e.def.lives); this.emit('leak', e);
-        if (!this.lives) { this.phase = 'lost'; this.emit('lost', {}); return; }
-      }
+      if (this.map.maze ? e.rest <= .01 : e.d >= PATH_LEN) { this.arrive(e); if (this.phase === 'lost') return; }
     }
     for (const t of this.towers.values()) if (t.def.dmg) this.tickTower(t, dt);
     for (const s of this.shots) this.tickShot(s, dt);
@@ -249,7 +258,7 @@ export class Game {
     const d = t.def, i = t.level - 1, r2 = d.range[i] ** 2;
     let best = null;
     for (const e of this.enemies) {
-      if (e.dead || (e.def.fly ? !d.air : !d.ground)) continue;
+      if (e.dead || this.time < e.born + EMERGE || (e.def.fly ? !d.air : !d.ground)) continue;      // pas de tir sur un monstre encore dans le portail
       const q = (e.x - t.x) ** 2 + (e.z - t.z) ** 2;
       if (q > r2) continue;
       // Le givre préfère les monstres pas encore ralentis ; les autres visent le plus avancé.
@@ -319,7 +328,7 @@ export class Game {
   // ---- Sauvegarde (entre deux vagues) ----
   serialize() {
     return {
-      v: SAVE_VERSION, map: this.mapId, difficulty: this.difficulty, gold: this.gold, lives: this.lives, wave: this.wave, endless: this.endless, kills: this.kills, interestIn: this.interestIn, interestTotal: this.interestTotal,
+      v: this.map.v, map: this.mapId, difficulty: this.difficulty, gold: this.gold, lives: this.lives, wave: this.wave, endless: this.endless, kills: this.kills, interestIn: this.interestIn, interestTotal: this.interestTotal,
       towers: [...this.towers.values()].map(t => [t.type, t.c, t.r, t.level]),
     };
   }

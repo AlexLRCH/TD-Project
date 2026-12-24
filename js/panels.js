@@ -102,7 +102,7 @@ export function makePanels(app) {
       p.text('Pause', m, 130, 120, { a: 'center', font: TITLE, w: 700, c: '#ffdf94' });
       big('resume', 230, 'Reprendre', 'go'); big('recenter', 352, 'Replacer la carte devant moi'); big('hand', 474, `Main qui vise : ${app.opts.hand === 'right' ? 'droite' : 'gauche'}`); big('sound', 596, `Son : ${app.opts.sound ? 'activé' : 'coupé'}`); big('quit', 718, 'Abandonner la partie', 'bad'); big('exitvr', 840, 'Quitter la VR');
     } else if (ui.menu === 'end') {
-      const won = game.phase === 'won'; p.text(won ? 'Victoire !' : 'Le château est tombé', m, 170, won ? 150 : 104, { a: 'center', font: TITLE, w: 700, c: won ? '#ffdf94' : '#ff9a86' });
+      const won = game.phase === 'won'; p.text(won ? 'Victoire !' : game.map.maze ? 'La zone est tombée' : 'Le château est tombé', m, 170, won ? 150 : 104, { a: 'center', font: TITLE, w: 700, c: won ? '#ffdf94' : '#ff9a86' });
       p.text(won ? `Brumeval est sauvé, avec ${game.lives} vies restantes.` : `Tu as tenu jusqu’à la vague ${game.wave}.`, m, 300, 50, { a: 'center' }); p.text(`${game.kills} monstres abattus en difficulté ${DIFFICULTY[game.difficulty].name.toLowerCase()}`, m, 366, 42, { a: 'center', c: UI.dim });
       if (won) big('endless', 470, 'Continuer sans fin', 'go'); big('new', won ? 594 : 470, 'Rejouer', won ? 'btn' : 'go'); big('quit', won ? 718 : 594, 'Retour au menu');
     }

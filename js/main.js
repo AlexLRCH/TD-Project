@@ -17,20 +17,24 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.xr.enabled = tru
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene(), rig = new THREE.Group(), camera = new THREE.PerspectiveCamera(42, 1, .05, 260); scene.add(rig); rig.add(camera);
-const HOME = new THREE.Vector3(0, 15.1, 11.6); camera.position.copy(HOME);
-const controls = new OrbitControls(camera, renderer.domElement); Object.assign(controls, { enableDamping: true, minDistance: 5, maxDistance: 32, maxPolarAngle: 1.35 }); controls.target.set(-3.2, 0, 1.2); camera.position.x = -3.2;
+// Vue de départ par mode : position de la caméra, puis point regardé.
+const VIEWS = { classique: [[0, 15.1, 11.6], [0, 0, 1.45]], labyrinthe: [[0, 17.2, 12.7], [0, 0, .75]] };
+const controls = new OrbitControls(camera, renderer.domElement); Object.assign(controls, { enableDamping: true, minDistance: 5, maxDistance: 32, maxPolarAngle: 1.35 });
 controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }; controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
 
 scene.add(new THREE.HemisphereLight(0xdcecff, 0x8a6a74, 1.75));
 const sun = new THREE.DirectionalLight(0xffe2b8, 2.7); sun.position.set(-9, 15, -7); sun.castShadow = true; scene.add(sun);
 Object.assign(sun.shadow.camera, { left: -11.5, right: 11.5, top: 11, bottom: -11, near: 1, far: 38 }); sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .03;
 
+// Les ombres couvrent toute la carte, qui recule quand elle est plus longue.
+const lightUp = top => { const z = top / 2, k = 1 - top * .04; sun.target.position.set(0, 0, z); sun.target.updateMatrixWorld(); sun.position.set(-9, 15, z - 7); Object.assign(sun.shadow.camera, { left: -11.5 * k, right: 11.5 * k, top: 11 * k, bottom: -11 * k }); sun.shadow.camera.updateProjectionMatrix(); };
+
 const game = new Game(), view3d = new Renderer3D(scene), world = makeWorld(view3d.mat), sky = makeSky(); scene.add(world.group); rig.add(sky.group);
 const app = {
   game, renderer, rig, controls, ui: { menu: 'title', placing: null, selected: null, toast: null }, hover: null, rayObj: new THREE.Ray(),
   opts: { difficulty: 'normal', map: 'classique', hand: 'right', sound: true, ...store.get('opts') }, icons: makeIcons(renderer, view3d.geo), paint: null,
   // Une partie sauvegardée par mode de jeu.
-  saves: { classique: migrate(store.get('save')), labyrinthe: store.get('save.labyrinthe') }, get save() { return this.saves[this.opts.map]; },
+  saves: { classique: migrate(store.get('save')), labyrinthe: migrate(store.get('save.labyrinthe')) }, get save() { return this.saves[this.opts.map]; },
 };
 app.opts.map = mapOf(app.opts.map);
 const { ui } = app; setSound(app.opts.sound);
@@ -82,9 +86,9 @@ app.trigger = h => {
 app.offTrigger = () => { if (!ui.menu) toast(`Tu vises avec la main ${app.opts.hand === 'right' ? 'droite' : 'gauche'}`, 'à changer dans le menu pause'); };
 app.cycle = d => { if (ui.menu) return; const T = TOWER_IDS, i = T.indexOf(ui.placing); ui.placing = T[(i + d + T.length + (i < 0 && d < 0 ? 1 : 0)) % T.length]; ui.selected = null; sfx('hover'); };
 app.autoPause = () => { if (!ui.menu && game.phase === 'play') app.act('pause'); };
-const homeView = () => { if (!renderer.xr.isPresenting) { camera.position.copy(HOME).multiplyScalar(innerWidth < innerHeight ? 1.4 : 1); controls.target.set(0, 0, 1.45); } };
+const homeView = (x = 0) => { if (renderer.xr.isPresenting) return; const [p, q] = VIEWS[game.mapId]; camera.position.set(...p).multiplyScalar(innerWidth < innerHeight ? 1.4 : 1); controls.target.set(...q); camera.position.x += x; controls.target.x += x; };
 const start = () => { homeView(); ui.menu = null; ui.selected = null; ui.placing = 'archer'; app.paint = null; game.paused = false; };
-const toMenu = () => { game.reset(app.opts.difficulty, app.opts.map); game.phase = 'menu'; ui.menu = 'title'; ui.selected = null; ui.placing = null; };
+const toMenu = () => { game.reset(app.opts.difficulty, app.opts.map); game.phase = 'menu'; ui.menu = 'title'; ui.selected = null; ui.placing = null; homeView(-3.2); };      // le menu occupe la gauche
 app.act = id => {
   initAudio(); const [a, b] = id.split(':'), playing = !ui.menu && game.phase === 'play';
   if (a === 'pick') { ui.placing = b === 'none' || ui.placing === b ? null : b; ui.selected = null; }
@@ -101,7 +105,7 @@ app.act = id => {
   else if (a === 'map') { if (ui.menu === 'title') { app.opts.map = mapOf(b); toMenu(); } }
   else if (a === 'hand') app.opts.hand = app.opts.hand === 'right' ? 'left' : 'right';
   else if (a === 'sound') { app.opts.sound = !app.opts.sound; setSound(app.opts.sound); }
-  else if (a === 'new') { app.setSave(null, app.opts.map); game.reset(app.opts.difficulty, app.opts.map); start(); if (game.map.maze) toast('Dessine ton labyrinthe', 'les monstres prennent toujours le trajet le plus court', 5); else toast('Place tes premières tours', 'puis lance la vague 1 quand tu es prêt', 4); }
+  else if (a === 'new') { app.setSave(null, app.opts.map); game.reset(app.opts.difficulty, app.opts.map); start(); if (game.map.maze) toast('Dessine ton labyrinthe', 'aucun monstre ne doit atteindre la zone bleue, au fond', 5); else toast('Place tes premières tours', 'puis lance la vague 1 quand tu es prêt', 4); }
   else if (a === 'load') { if (app.save) { game.load(app.save); start(); } }
   else if (a === 'endless') { game.continueEndless(); start(); }
   else if (a === 'quit') toMenu();
@@ -116,16 +120,16 @@ app.setSave = (s, id = game.mapId) => { app.saves[id] = s; store.set(id === 'cla
 const L = new THREE.Vector3(), eye = new THREE.Vector3(), INV = new THREE.Matrix4();
 const panOf = d => d?.x === undefined ? 0 : L.set(d.x, 0, d.z).applyMatrix4(INV).normalize().x * .8;
 const say = (n, d, vol = 1) => sfx(n, panOf(d), vol);
-const NO = { gold: ['Pas assez d’or'], block: ['Le passage doit rester ouvert', 'les monstres ont besoin d’un chemin jusqu’à la porte'], monster: ['Un monstre est sur cette case'], sell: ['Vente impossible pendant une vague', 'attends que les monstres soient partis'] };
+const NO = { gold: ['Pas assez d’or'], block: ['Le passage doit rester ouvert', 'les monstres ont besoin d’un chemin jusqu’à la zone'], monster: ['Un monstre est sur cette case'], sell: ['Vente impossible pendant une vague', 'attends que les monstres soient partis'] };
 const SHOT = { arrow: 'arrow', ball: 'ball', frost: 'frost', beam: 'beam', chain: 'chain' };
 game.on((type, d) => {
-  if (type === 'reset') { world.show(game.mapId); view3d.setMap(game.mapId); }
+  if (type === 'reset') { world.show(game.mapId); view3d.setMap(game.mapId); lightUp(game.map.top); }
   view3d.event(type, d);
   if (type === 'shoot') say(SHOT[d.def.attack], d, .4); else if (type === 'boom') say('boom', d, .5); else if (type === 'kill') say(d.def.boss ? 'boss' : 'kill', d, d.def.boss ? 1.4 : .6);
   else if (type === 'build' || type === 'upgrade' || type === 'sell') { say(type, d); app.xr.pulse(app.xr.pointer(), .7, 45); }
   else if (type === 'deny') { sfx('deny'); if (NO[d.why]) toast(...NO[d.why]); app.xr.pulse(app.xr.pointer(), .4, 90); }
   else if (type === 'interest') sfx('interest', 0, .5);
-  else if (type === 'leak') { say('leak', d); app.xr.pulse(app.xr.pointer(), 1, 160); app.xr.pulse(app.xr.other(), 1, 160); }
+  else if (type === 'leak') { say('leak', d); if (game.map.maze) world.breach(d.x); app.xr.pulse(app.xr.pointer(), 1, 160); app.xr.pulse(app.xr.other(), 1, 160); }
   else if (type === 'wave') { sfx('horn'); toast(waveInfo(d.n).some(w => w.boss) ? `Vague ${d.n} : un boss approche` : `Vague ${d.n}`, waveText(d.n), 3.2); }
   else if (type === 'clear' && game.phase === 'play') { sfx('clear'); toast('Vague repoussée', `+${d.bonus} or${d.income ? `, et +${d.income} or des mines` : ''}`); }
   else if (type === 'won' || type === 'lost') { sfx(type); ui.menu = 'end'; ui.selected = null; ui.placing = null; app.setSave(null); }
@@ -167,11 +171,11 @@ addEventListener('resize', resize); resize();
 
 // ---- Boucle ----
 const hud = makeHud(app); let last = 0, hudT = 0, cells = null, cellsKey = '', slow = 0, quality = 2, tick = 0;
-function freeCells() { const k = game.mapId + game.version; if (k !== cellsKey) { cellsKey = k; cells = []; for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (game.isFree(c, r)) cells.push([cellX(c), cellZ(r)]); } return cells; }
+function freeCells() { const k = game.mapId + game.version; if (k !== cellsKey) { cellsKey = k; cells = []; for (let r = game.map.top; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (game.isFree(c, r)) cells.push([cellX(c), cellZ(r)]); } return cells; }
 renderer.setAnimationLoop((time, frame) => {
   const dt = Math.min(.1, Math.max(0, (time - last) / 1000)), presenting = renderer.xr.isPresenting; last = time; tick++;
   if (ui.toast && performance.now() > ui.toast.until) ui.toast = null;
-  if (ui.selected && !game.towers.has(ui.selected.r * COLS + ui.selected.c)) ui.selected = null;
+  if (ui.selected && !game.towers.has(cellKey(ui.selected.c, ui.selected.r))) ui.selected = null;
   if (presenting) {
     xr.update(frame, dt); eye.copy(xr.head); INV.copy(camera.matrixWorld).invert();
     // Si le casque peine, on allège les ombres plutôt que de saccader.

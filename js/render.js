@@ -1,7 +1,8 @@
 // Affichage des tours, monstres et effets. Tout passe par des lots d'instances : très peu d'appels de dessin, important sur Quest.
 import * as THREE from 'three';
-import { TOWERS, TOWER_IDS, ENEMIES, maxLevel, FLOOR, TOWER_SCALE as TS, COLS, ROWS, cellKey } from './config.js';
-import { PATH, LAND } from './game.js';
+import { MAPS, TOWERS, TOWER_IDS, ENEMIES, maxLevel, FLOOR, TOWER_SCALE as TS, COLS, ROWS, TOP, cellKey } from './config.js';
+import { PATH, LAND, EMERGE } from './game.js';
+import { GOAL_Z } from './maze.js';
 import { towerGeometry, enemyGeometry, propGeometries, headSpin } from './models.js';
 
 export function makeMaterial(opts = {}) {
@@ -34,8 +35,8 @@ function decalMaterial(Type = THREE.MeshLambertMaterial) {
   return m;
 }
 // Hauteur du sol : fond de la tranchée sur le chemin, herbe ailleurs.
-let low = LAND.classique.low;
-const groundAt = (x, z) => { const c = Math.floor(x + COLS / 2), r = Math.floor(z + ROWS / 2); return c >= 0 && r >= 0 && c < COLS && r < ROWS && low.has(cellKey(c, r)) ? FLOOR + .03 : .04; };
+let low = LAND.classique.low, maze = false;
+const groundAt = (x, z) => { const c = Math.floor(x + COLS / 2), r = Math.floor(z + ROWS / 2); return c >= 0 && r >= TOP && c < COLS && r < ROWS && low.has(cellKey(c, r)) ? FLOOR + .03 : .04; };
 
 // Lot d'instances « immédiat » : begin(), draw() autant de fois que voulu, end().
 class Batch {
@@ -135,10 +136,10 @@ export class Renderer3D {
       const boss = d.def.boss; this.die(d); this.burst('shard', boss ? 40 : 9, d.x, d.y + .3, d.z, boss ? 4 : 2.2, .7, boss ? 2 : 1.1, BLOOD[d.type]); this.burst('puff', boss ? 14 : 3, d.x, d.y + .25, d.z, boss ? 2 : .8, .5, boss ? 2 : 1.1, PAL.smoke, -.6);
       this.burst('spark', boss ? 30 : 4, d.x, d.y + .4, d.z, boss ? 4 : 2, .8, 1.2, PAL.gold, 7);
     } else if (type === 'income') this.burst('spark', 14, d.x, .5, d.z, 2.2, .9, 1.2, PAL.gold, 5);
-    else if (type === 'interest') { const [x, z] = PATH[PATH.length - 1]; this.burst('spark', Math.min(26, 8 + d.gain), x, 1.1, z, 2.4, 1, 1.4, PAL.gold, 5); }
+    else if (type === 'interest') { const [x, z] = maze ? [0, GOAL_Z] : PATH[PATH.length - 1]; this.burst('spark', Math.min(26, 8 + d.gain), x, maze ? .2 : 1.1, z, 2.4, 1, 1.4, PAL.gold, 5); }
     else if (type === 'heal') this.burst('spark', 12, d.x, d.y + .6, d.z, 1.7, .6, 1, PAL.green, -.5);
     else if (type === 'leak') this.burst('spark', 26, d.x, d.y + .5, d.z, 3, .7, 1.8, PAL.red, 4);
-    else if (type === 'spawn') this.burst('spark', d.def.boss ? 30 : 5, d.x, d.y + .6, d.z, 1.8, .5, 1.1, PAL.violet, 0);
+    else if (type === 'spawn' || type === 'respawn') this.burst('spark', d.def.boss ? 30 : 5, d.x, d.y + .6, d.z, 1.8, .5, 1.1, PAL.violet, 0);
     else if (type === 'beam') { const e = d.e, b = [e.x, e.y + .3 * e.def.size, e.z]; this.beam([d.x, d.y, d.z], b, .035, .22, PAL.violet); this.beam([d.x, d.y, d.z], b, .014, .22, PAL.white); this.burst('spark', 7, ...b, 1.8, .35, 1.1, PAL.violet, 1); }
     else if (type === 'chain') for (let i = 1; i < d.pts.length; i++) {
       const a = d.pts[i - 1], b = d.pts[i]; let p = [a.x, a.y, a.z];
@@ -147,7 +148,7 @@ export class Renderer3D {
     }
   }
 
-  setMap(id) { low = LAND[id].low; }
+  setMap(id) { low = LAND[id].low; maze = !!MAPS[id].maze; }
   // Flèches qui défilent le long du trajet des monstres.
   trail(route, color, alpha) {
     const GAP = .62; let left = this.t * .55 % GAP;
@@ -172,9 +173,9 @@ export class Renderer3D {
       if (t.buff && Math.random() < sim * 1.2) this.part('spark', t.x + (Math.random() - .5) * .6, t.y + .2, t.z + (Math.random() - .5) * .6, 0, .8, 0, .7, .8, PAL.fire, 0);
     }
     for (const e of game.enemies) {
-      const s = e.def.size * (e.def.boss && !e.def.fly && game.map.maze ? .78 : 1), frozen = game.time < e.slowUntil, bob = e.def.fly ? Math.sin(e.phase * .6) * .06 : Math.abs(Math.sin(e.phase)) * .035;
-      b.draw(e.type, place(e.x, e.y + bob * s, e.z, Math.atan2(e.tx, e.tz), s * ES), e.def.fly ? e.phase * 1.3 + 3 : e.phase, e.flash * .1, frozen ? 1 : 0);
-      if (e.hp < e.max || e.def.boss) this.bar(view.eye, e.x, e.y + (e.def.boss ? 1.3 : 1) * s, e.z, e.def.boss ? 1.3 : .56, e.def.boss ? .11 : .07, e.hp / e.max);
+      const s = e.def.size * (e.def.boss && !e.def.fly && game.map.maze ? .78 : 1), frozen = game.time < e.slowUntil, up = maze ? Math.min(1, (game.time - e.born) / EMERGE) : 1, bob = (e.def.fly ? Math.sin(e.phase * .6) * .06 : Math.abs(Math.sin(e.phase)) * .035) - (1 - up) * (1.1 + (e.def.fly || 0));      // dans le labyrinthe, il monte du portail
+      b.draw(e.type, place(e.x, e.y + bob * (up < 1 ? 1 : s), e.z, Math.atan2(e.tx, e.tz), s * ES), e.def.fly ? e.phase * 1.3 + 3 : e.phase, e.flash * .1, frozen ? 1 : 0);
+      if (up === 1 && (e.hp < e.max || e.def.boss)) this.bar(view.eye, e.x, e.y + (e.def.boss ? 1.3 : 1) * s, e.z, e.def.boss ? 1.3 : .56, e.def.boss ? .11 : .07, e.hp / e.max);
     }
     for (const s of game.shots) {
       if (s.kind === 'ball') { b.draw('ball', place(s.x, s.y, s.z)); if (Math.random() < sim * 40) this.part('puff', s.x, s.y, s.z, 0, .2, 0, .3, .45, PAL.smoke, 0); }
