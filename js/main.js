@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../vendor/OrbitControls.js';
-import { COLS, ROWS, TOWERS, TOWER_IDS, cellX, cellZ, waveInfo } from './config.js';
-import { Game } from './game.js';
+import { COLS, ROWS, TOWERS, TOWER_IDS, FLOOR, TOWER_SCALE, cellX, cellZ, cellKey, waveInfo } from './config.js';
+import { Game, migrate, PATH_CELLS } from './game.js';
 import { makeWorld, makeSky } from './world.js';
 import { Renderer3D, makeIcons } from './render.js';
 import { makePanels, waveText } from './panels.js';
@@ -17,7 +17,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.xr.enabled = tru
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene(), rig = new THREE.Group(), camera = new THREE.PerspectiveCamera(42, 1, .05, 260); scene.add(rig); rig.add(camera);
-const HOME = new THREE.Vector3(0, 16.5, 14.2); camera.position.copy(HOME);
+const HOME = new THREE.Vector3(0, 15.1, 11.6); camera.position.copy(HOME);
 const controls = new OrbitControls(camera, renderer.domElement); Object.assign(controls, { enableDamping: true, minDistance: 5, maxDistance: 32, maxPolarAngle: 1.35 }); controls.target.set(-3.2, 0, 1.2); camera.position.x = -3.2;
 controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }; controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
 
@@ -27,14 +27,14 @@ Object.assign(sun.shadow.camera, { left: -11.5, right: 11.5, top: 11, bottom: -1
 
 const game = new Game(), view3d = new Renderer3D(scene), world = makeWorld(view3d.mat), sky = makeSky(); scene.add(world.group); rig.add(sky.group);
 const app = {
-  game, renderer, rig, ui: { menu: 'title', placing: null, selected: null, toast: null }, hover: null, rayObj: new THREE.Ray(),
-  opts: { difficulty: 'normal', hand: 'right', sound: true, ...store.get('opts') }, save: store.get('save'), icons: makeIcons(renderer, view3d.geo),
+  game, renderer, rig, controls, ui: { menu: 'title', placing: null, selected: null, toast: null }, hover: null, rayObj: new THREE.Ray(),
+  opts: { difficulty: 'normal', hand: 'right', sound: true, ...store.get('opts') }, save: migrate(store.get('save')), icons: makeIcons(renderer, view3d.geo),
 };
 const { ui } = app; setSound(app.opts.sound);
 app.panels = makePanels(app);
 
 // ---- Viser : panneaux d'abord, puis tours, puis cases ----
-const BOX = new THREE.Box3(), PT = new THREE.Vector3(), PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), -.03); let hoverId = '';
+const BOX = new THREE.Box3(), PT = new THREE.Vector3(), PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), -.03), DEEP = new THREE.Plane(new THREE.Vector3(0, 1, 0), -FLOOR); let hoverId = '';
 app.pointRay = ray => {
   let hit = null; app.hover = null; for (const p of app.panels.all) p.hover = null; app.button = null;
   if (ray) {
@@ -47,8 +47,9 @@ app.pointRay = ray => {
 };
 app.aim = ray => {
   let best = null, t = Infinity;
-  for (const w of game.towers.values()) { const h = (w.def.h[w.level - 1]) + (w.def.building ? .05 : .22); BOX.min.set(w.x - .34, 0, w.z - .34); BOX.max.set(w.x + .34, h, w.z + .34); if (ray.intersectBox(BOX, PT)) { const d = PT.distanceTo(ray.origin); if (d < t) { t = d; best = { c: w.c, r: w.r, tower: w, point: PT.clone() }; } } }
-  if (!best && ray.intersectPlane(PLANE, PT)) { const c = Math.round(PT.x + (COLS - 1) / 2), r = Math.round(PT.z + (ROWS - 1) / 2); if (!game.inGrid(c, r)) return null; t = PT.distanceTo(ray.origin); best = { c, r, tower: game.towerAt(c, r), point: PT.clone() }; }
+  for (const w of game.towers.values()) { const h = (w.def.h[w.level - 1] + (w.def.building ? .05 : .22)) * TOWER_SCALE; BOX.min.set(w.x - .42, 0, w.z - .42); BOX.max.set(w.x + .42, h, w.z + .42); if (ray.intersectBox(BOX, PT)) { const d = PT.distanceTo(ray.origin); if (d < t) { t = d; best = { c: w.c, r: w.r, tower: w, point: PT.clone() }; } } }
+  if (!best && ray.intersectPlane(PLANE, PT)) { const c = Math.round(PT.x + (COLS - 1) / 2), r = Math.round(PT.z + (ROWS - 1) / 2); if (!game.inGrid(c, r)) return null; if (PATH_CELLS.has(cellKey(c, r))) ray.intersectPlane(DEEP, PT);      // au-dessus du chemin, le rayon descend jusqu'au fond
+    t = PT.distanceTo(ray.origin); best = { c, r, tower: game.towerAt(c, r), point: PT.clone() }; }
   if (!best) return null;
   app.hover = { c: best.c, r: best.r, x: cellX(best.c), z: cellZ(best.r), tower: best.tower, ok: game.isFree(best.c, best.r) && (!ui.placing || game.gold >= TOWERS[ui.placing].cost) };
   return { t, point: best.point };
@@ -70,7 +71,7 @@ app.trigger = h => {
 app.offTrigger = () => { if (!ui.menu) toast(`Tu vises avec la main ${app.opts.hand === 'right' ? 'droite' : 'gauche'}`, 'à changer dans le menu pause'); };
 app.cycle = d => { if (ui.menu) return; const i = TOWER_IDS.indexOf(ui.placing); ui.placing = TOWER_IDS[(i + d + TOWER_IDS.length + (i < 0 && d < 0 ? 1 : 0)) % TOWER_IDS.length]; ui.selected = null; sfx('hover'); };
 app.autoPause = () => { if (!ui.menu && game.phase === 'play') app.act('pause'); };
-const homeView = () => { if (!renderer.xr.isPresenting) { camera.position.copy(HOME).multiplyScalar(innerWidth < innerHeight ? 1.4 : 1); controls.target.set(0, 0, 1.9); } };
+const homeView = () => { if (!renderer.xr.isPresenting) { camera.position.copy(HOME).multiplyScalar(innerWidth < innerHeight ? 1.4 : 1); controls.target.set(0, 0, 1.45); } };
 const start = () => { homeView(); ui.menu = null; ui.selected = null; ui.placing = 'archer'; game.paused = false; };
 app.act = id => {
   initAudio(); const [a, b] = id.split(':'), playing = !ui.menu && game.phase === 'play';

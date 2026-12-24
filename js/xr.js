@@ -1,9 +1,9 @@
 // Tout ce qui concerne le casque : session, manettes, saisie de la carte, placement des panneaux.
 import * as THREE from 'three';
-import { TOWER_IDS } from './config.js';
+import { TOWER_SCALE } from './config.js';
 
-const BOARD_SCALE = 8.8;                       // unités de jeu par mètre : la carte fait environ 1,8 m de large
-const MIN_S = 2.2, MAX_S = 30, TILT = .38, MAX_TILT = 1.15;   // inclinaison de la carte vers le joueur, en radians
+const BOARD_SCALE = 6.2, TABLE_SCALE = 7.6;    // unités de jeu par mètre : la carte fait environ 2,6 m de large, 2,1 m sur une table
+const MIN_S = 2.2, MAX_S = 30, TILT = .42, MAX_TILT = 1.15;   // inclinaison de la carte vers le joueur, en radians
 const v = () => new THREE.Vector3(), A = v(), B = v(), W1 = v(), W2 = v(), T = v(), UP = new THREE.Vector3(0, 1, 0), Q1 = new THREE.Quaternion(), LOOK = new THREE.Matrix4();
 
 function wand(main) {
@@ -43,9 +43,9 @@ export class XR {
 
   // ---- Déplacer la carte : en réalité c'est le joueur « géant » (rig) qui bouge ----
   recenter() {
-    const f = A.set(-Math.sin(this.headYaw), 0, -Math.cos(this.headYaw)), p = this.headPhys, flat = this.passthrough, c = B.copy(p).addScaledVector(f, .92); c.y = Math.max(.4, p.y - (flat ? .75 : .66));
+    const f = A.set(-Math.sin(this.headYaw), 0, -Math.cos(this.headYaw)), p = this.headPhys, flat = this.passthrough, c = B.copy(p).addScaledVector(f, flat ? 1 : 1.02); c.y = Math.max(.4, p.y - (flat ? .7 : .6)); this.homeScale = flat ? TABLE_SCALE : BOARD_SCALE;
     // En réalité mixte la carte reste à plat, comme posée sur une table.
-    this.yaw = this.tiltDir = this.headYaw; this.tilt = flat ? 0 : TILT; this.orient(); this.rig.scale.setScalar(BOARD_SCALE); this.setPivot(c, W1.set(0, 0, 0)); this.panelsPlaced = false;
+    this.yaw = this.tiltDir = this.headYaw; this.tilt = flat ? 0 : TILT; this.orient(); this.rig.scale.setScalar(this.homeScale); this.setPivot(c, W1.set(0, 0, 0)); this.panelsPlaced = false;
   }
   // Oriente la carte : rotation sur elle-même (yaw), puis inclinaison vers le joueur (tilt). Le rig en est l'inverse.
   orient() {
@@ -115,7 +115,7 @@ export class XR {
     if (o) { if (palette.mesh.parent !== o.c) o.c.add(palette.mesh); palette.mesh.position.set(o.side === 'left' ? -.03 : .03, .055, -.02); palette.mesh.rotation.set(-.85, 0, 0); this.palFixed = false; }
     else { if (palette.mesh.parent !== this.rig) this.rig.add(palette.mesh); if (!this.palFixed) { this.palFixed = true; palette.mesh.position.copy(this.front(.6, -.32, this.app.opts.hand === 'right' ? -.36 : .36)); this.rig.updateMatrixWorld(true); this.face(palette.mesh); } }
     const t = ui.selected; tower.mesh.visible = !!t && !ui.menu;
-    if (t && !ui.menu) { const h = t.def.h[t.level - 1] + .35, q = this.rig.worldToLocal(A.set(t.x, h, t.z)); const k = THREE.MathUtils.clamp(q.distanceTo(this.headPhys) / .72, .8, 2.4); q.y += .115 * k; tower.mesh.scale.setScalar(k); tower.mesh.position.copy(q); this.face(tower.mesh); }
+    if (t && !ui.menu) { const h = t.def.h[t.level - 1] * TOWER_SCALE + .3, q = this.rig.worldToLocal(A.set(t.x, h, t.z)); const k = THREE.MathUtils.clamp(q.distanceTo(this.headPhys) / .72, .8, 2.4); q.y += .115 * k; tower.mesh.scale.setScalar(k); tower.mesh.position.copy(q); this.face(tower.mesh); }
     toast.mesh.visible = !!ui.toast && !ui.menu;
     if (toast.mesh.visible && ui.toast !== this.lastToast) { this.lastToast = ui.toast; toast.mesh.position.copy(this.front(1.25, .02)); this.rig.updateMatrixWorld(true); this.face(toast.mesh); }
     for (const p of [menu, tower, toast]) if (p.mesh.parent !== this.rig) this.rig.add(p.mesh);

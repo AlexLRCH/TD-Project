@@ -2,7 +2,7 @@
 
 Tower defense en réalité virtuelle pour Meta Quest, jouable aussi à la souris. Aucune installation : c'est une page web.
 
-- Réglages (tours, monstres, vagues, prix, difficulté) : `js/config.js`
+- Réglages (carte, tours, monstres, vagues, prix, difficulté) : `js/config.js`
 - Règles : `js/game.js` · Modèles 3D : `js/models.js` · Décor : `js/world.js` · Effets : `js/render.js`
 - Casque et manettes : `js/xr.js` · Panneaux VR : `js/panels.js` · Interface écran : `js/hud.js` · Sons : `js/audio.js`
 

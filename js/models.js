@@ -66,8 +66,8 @@ const TOWER_MODELS = {
   canon: {
     base(b, l, h) {
       const H = h - .16;
-      b.add(cyl(.44, .48, .14, 10), C.stoneD, 0, .07).add(cyl(.39, .44, H - .12, 10), C.stone, 0, .1 + (H - .12) / 2);
-      around(10, .41, (x, z, a, i) => i % 2 || b.add(box(.15, .1, .06), C.stoneL, x, .2 + (i % 4) * .05, z, { ry: a }));
+      b.add(cyl(.4, .43, .14, 10), C.stoneD, 0, .07).add(cyl(.37, .4, H - .12, 10), C.stone, 0, .1 + (H - .12) / 2);
+      around(10, .385, (x, z, a, i) => i % 2 || b.add(box(.15, .1, .06), C.stoneL, x, .2 + (i % 4) * .05, z, { ry: a }));
       b.add(cyl(.43, .39, .07, 10), C.woodD, 0, H);
       around(10, .4, (x, z, a) => b.add(box(.12, .12, .08), l > 2 ? C.stoneL : C.stoneD, x, H + .08, z, { ry: a }));
       if (l > 1) b.add(cyl(.45, .45, .05, 10), l > 3 ? C.gold : trim(l), 0, H - .06);
@@ -234,6 +234,16 @@ export function propGeometries() {
     shard: mk(b => b.add(new THREE.TetrahedronGeometry(.05), w)),
     spark: mk(b => b.add(oct(.04), w, 0, 0, 0, { glow: 1 })),
     puff: mk(b => b.add(ico(.1), w, 0, 0, 0, { glow: .35 })),
+    splat: mk(b => {      // flaque irrégulière et gouttes, à plat
+      const flat = (cx, cz, r, n, rough) => { for (let i = 0; i < n; i++) { const g = new THREE.BufferGeometry(), R = k => r * (1 - rough + rough * 2 * Math.abs(Math.sin(k % n * 2.7 + cx * 9))), p = k => [cx + Math.sin(k / n * 6.2832) * R(k), 0, cz + Math.cos(k / n * 6.2832) * R(k)]; g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([cx, 0, cz, ...p(i), ...p(i + 1)]), 3)); b.add(g, w, 0, 0, 0, { glow: .001 }); } };
+      flat(0, 0, .3, 15, .38); [[.42, .1, .07], [-.36, .24, .09], [.1, -.44, .06], [-.3, -.32, .05], [.32, .36, .05]].forEach(([x, z, r]) => flat(x, z, r, 6, .2));
+    }),
+    bones: mk(b => {
+      b.add(ico(.075), C.bone, .16, .06, .05).add(box(.07, .04, .05), C.bone, .16, .03, .11).add(box(.02, .022, .012), C.black, .135, .07, .118).add(box(.02, .022, .012), C.black, .185, .07, .118);
+      b.add(box(.3, .025, .03), C.bone, -.06, .03, 0, { ry: .3 }); for (let i = 0; i < 3; i++) b.add(tor(.07, .011, 3, 6, Math.PI), C.bone, -.13 + i * .07, .02, .03 - i * .02, { ry: 1.7 });
+      b.add(cyl(.014, .014, .2, 4), C.bone, .02, .02, .17, { rz: Math.PI / 2, ry: .7 }).add(cyl(.014, .014, .18, 4), C.bone, -.1, .02, -.15, { rz: Math.PI / 2, ry: -.5 });
+    }),
+    rubble: mk(b => { for (let i = 0; i < 7; i++) { const a = i * 2.4, r = .06 + i * .03; b.add(ico(.05 + (i * .37 % 1) * .06), i % 2 ? 0x7e8794 : 0x5d6470, Math.sin(a) * r, .04, Math.cos(a) * r, { ry: i }); } b.add(oct(.04), 0x3fa8c8, .05, .08, .02, { glow: .4 }); }),
     beam: mk(b => b.add(new THREE.CylinderGeometry(1, 1, 1, 5, 1, true).rotateX(Math.PI / 2), w, 0, 0, .5, { glow: 1 })),
   };
 }

@@ -1,13 +1,13 @@
 // Règles du jeu, sans aucun affichage : peut tourner seul (voir test/sim.mjs).
 import {
-  COLS, ROWS, WAYPOINTS, DECOR, RESERVED, cellX, cellZ, cellKey, MAX_LEVEL, TOWERS, ENEMIES, DIFFICULTY,
+  COLS, ROWS, WAYPOINTS, DECOR, RESERVED, FLOOR, LANE, TOWER_SCALE, cellX, cellZ, vertX, vertZ, cellKey, MAX_LEVEL, TOWERS, ENEMIES, DIFFICULTY,
   waveGroups, waveHp, waveBonus, bountyScale, LAST_WAVE, BREAK_TIME, SELL_RATIO,
 } from './config.js';
 
 // ---- Chemin lissé, échantillonné à pas constant ----
 const STEP = .05;
 export const PATH = (() => {
-  const p = WAYPOINTS.map(([c, r]) => [cellX(c), cellZ(r)]), raw = [p[0]], R = .45;
+  const p = WAYPOINTS.map(([x, y]) => [vertX(x), vertZ(y)]), raw = [p[0]], R = .95;
   for (let i = 1; i < p.length - 1; i++) {
     const [a, b, c] = [p[i - 1], p[i], p[i + 1]];
     const la = Math.hypot(b[0] - a[0], b[1] - a[1]), lc = Math.hypot(c[0] - b[0], c[1] - b[1]);
@@ -42,11 +42,21 @@ export function pathAt(d, lane, out) {
 
 // ---- Carte ----
 export const PATH_CELLS = new Set();
-for (let i = 1; i < WAYPOINTS.length; i++) {
-  let [c, r] = WAYPOINTS[i - 1]; const [c2, r2] = WAYPOINTS[i];
-  for (;;) { PATH_CELLS.add(cellKey(c, r)); if (c === c2 && r === r2) break; c += Math.sign(c2 - c); r += Math.sign(r2 - r); }
-}
+const dig = (x0, x1, y0, y1) => { for (let c = x0; c < x1; c++) for (let r = y0; r < y1; r++) PATH_CELLS.add(cellKey(c, r)); };
+WAYPOINTS.forEach(([x, y], i) => {
+  if (i && i < WAYPOINTS.length - 1) dig(x - 1, x + 1, y - 1, y + 1);
+  if (i) { const [u, v] = WAYPOINTS[i - 1]; if (y === v) dig(Math.min(x, u), Math.max(x, u), y - 1, y + 1); else dig(x - 1, x + 1, Math.min(y, v), Math.max(y, v)); }
+});
 export const BLOCKED = new Set([...DECOR.tree, ...DECOR.rock, ...RESERVED].map(([c, r]) => cellKey(c, r)));
+
+// Une sauvegarde faite sur l'ancienne carte garde son avancée ; les tours, qui n'ont plus leur place, sont remboursées.
+export const SAVE_VERSION = 2;
+export function migrate(s) {
+  if (!s || s.v === SAVE_VERSION) return s;
+  let gold = s.gold;
+  for (const [type, , , level] of s.towers || []) if (TOWERS[type]) { gold += TOWERS[type].cost; for (let i = 1; i < level; i++) gold += TOWERS[type].up[i - 1]; }
+  return { ...s, v: SAVE_VERSION, gold, towers: [] };
+}
 
 export class Game {
   constructor() { this.listeners = []; this.reset('normal'); this.phase = 'menu'; }
@@ -60,6 +70,7 @@ export class Game {
       countdown: null, queue: [], pendingWaves: [], enemies: [], shots: [], towers: new Map(), time: 0, speed: 1, paused: false,
       kills: 0, nextId: 1,
     });
+    this.emit('reset', {});
   }
 
   // ---- Construction ----
@@ -125,9 +136,9 @@ export class Game {
   spawn({ type, wave }) {
     const def = ENEMIES[type], hp = waveHp(wave) * def.hp * DIFFICULTY[this.difficulty].hp;
     const e = {
-      id: this.nextId++, type, def, hp, max: hp, d: 0, lane: def.boss ? 0 : (Math.random() - .5) * .42, x: 0, z: 0, tx: 1, tz: 0,
+      id: this.nextId++, type, def, hp, max: hp, d: 0, lane: def.boss ? 0 : (Math.random() - .5) * LANE, x: 0, z: 0, tx: 1, tz: 0,
       slow: 0, slowUntil: 0, flash: 0, healT: Math.random() * 2, dead: false, bounty: Math.max(1, Math.round(def.bounty * bountyScale(wave))),
-      y: def.fly || 0, phase: Math.random() * 6,
+      y: FLOOR + (def.fly || 0), phase: Math.random() * 6,
     };
     pathAt(0, e.lane, e); this.enemies.push(e); this.emit('spawn', e);
   }
@@ -195,13 +206,13 @@ export class Game {
     let da = want - t.yaw; da = Math.atan2(Math.sin(da), Math.cos(da)); t.yaw += da * Math.min(1, dt * 12);
     if (t.cd > 0) return;
     t.cd = d.rate[i]; t.recoil = 1;
-    const y = d.h[i], dmg = this.damageOf(t);
+    const y = d.h[i] * TOWER_SCALE, dmg = this.damageOf(t);
     if (d.attack === 'arrow' || d.attack === 'frost') {
       this.shots.push({ kind: d.attack, x: t.x, y, z: t.z, target: e, lx: e.x, ly: e.y + .3, lz: e.z, v: d.attack === 'arrow' ? 12 : 8, dmg, t, i, age: 0 });
     } else if (d.attack === 'ball') {
       const time = Math.max(.28, Math.sqrt(best.e ? (e.x - t.x) ** 2 + (e.z - t.z) ** 2 : 1) / 6.5);
       const p = pathAt(e.d + e.def.speed * (1 - (this.time < e.slowUntil ? e.slow : 0)) * time, e.lane, {});
-      this.shots.push({ kind: 'ball', x: t.x, y, z: t.z, sx: t.x, sy: y, sz: t.z, lx: p.x, ly: 0, lz: p.z, time, dmg, t, i, age: 0 });
+      this.shots.push({ kind: 'ball', x: t.x, y, z: t.z, sx: t.x, sy: y, sz: t.z, lx: p.x, ly: FLOOR, lz: p.z, time, dmg, t, i, age: 0 });
     } else if (d.attack === 'beam') {
       this.emit('beam', { t, x: t.x, y: y, z: t.z, e }); this.hit(e, dmg, d.dtype, t);
     } else if (d.attack === 'chain') {
@@ -220,7 +231,7 @@ export class Game {
     s.age += dt;
     if (s.kind === 'ball') {
       const k = Math.min(1, s.age / s.time);
-      s.x = s.sx + (s.lx - s.sx) * k; s.z = s.sz + (s.lz - s.sz) * k; s.y = s.sy * (1 - k) + Math.sin(k * Math.PI) * .9;
+      s.x = s.sx + (s.lx - s.sx) * k; s.z = s.sz + (s.lz - s.sz) * k; s.y = s.sy + (s.ly - s.sy) * k + Math.sin(k * Math.PI) * .9;
       if (k >= 1) {
         s.done = true; const R = s.t.def.splash[s.i];
         this.emit('boom', { x: s.lx, z: s.lz, r: R });
@@ -253,7 +264,7 @@ export class Game {
   // ---- Sauvegarde (entre deux vagues) ----
   serialize() {
     return {
-      v: 1, difficulty: this.difficulty, gold: this.gold, lives: this.lives, wave: this.wave, endless: this.endless, kills: this.kills,
+      v: SAVE_VERSION, difficulty: this.difficulty, gold: this.gold, lives: this.lives, wave: this.wave, endless: this.endless, kills: this.kills,
       towers: [...this.towers.values()].map(t => [t.type, t.c, t.r, t.level]),
     };
   }

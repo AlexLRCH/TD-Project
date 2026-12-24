@@ -24,7 +24,7 @@ if (mode === 'gaucher') { await click('hand'); hand = 'left'; check('main gauche
 await click('diff:facile'); check('difficulté', await st(() => brumeval.opts.difficulty === 'facile'));
 await click('new'); check('partie lancée', await st(() => brumeval.ui.menu === null && brumeval.game.phase === 'play'));
 await cellClick(4, 3); check('tour posée à la case visée', await st(() => !!brumeval.game.towerAt(4, 3)));
-await cellClick(8, 5); check('refus sur le chemin', await st(() => !brumeval.game.towerAt(8, 5)));
+await cellClick(5, 5); check('refus sur le chemin', await st(() => !brumeval.game.towerAt(5, 5)));
 await click('pick:givre'); check('choix sur la tablette', await st(() => brumeval.ui.placing === 'givre')); await cellClick(3, 4); check('givre posé', await st(() => brumeval.game.towerAt(3, 4)?.type === 'givre'));
 await p.evaluate(h => { aim(h, cell(6, 4)); }, hand); await wait(250); await shot('2-placement');
 if (mode === 'vr') {
@@ -39,8 +39,8 @@ if (mode === 'vr') {
   await st(() => { dev.controllers.left.updateButtonValue('squeeze', 0); dev.controllers.right.updateButtonValue('squeeze', 0); dev.controllers.left.position.set(-.27, 1.08, -.3); dev.controllers.right.position.set(.22, 1.25, -.25); }); await wait(100);
   r0 = await rig(); await st(() => dev.controllers.left.updateAxes('thumbstick', 1, 0)); await wait(300); await st(() => dev.controllers.left.updateAxes('thumbstick', 0, 0)); await wait(100); r1 = await rig(); check('stick gauche tourne la carte', Math.abs(r1.r - r0.r) > .05, (r1.r - r0.r).toFixed(2));
   await st(() => dev.controllers.left.updateAxes('thumbstick', 0, -1)); await wait(300); await st(() => dev.controllers.left.updateAxes('thumbstick', 0, 0)); await wait(100); const r2 = await rig(); check('stick gauche incline la carte', r2.t - r1.t > .05, (r2.t - r1.t).toFixed(2));
-  await press('left', 'thumbstick'); r1 = await rig(); check('clic stick recentre', Math.abs(r1.s - 8.8) < .01);
-  await cellClick(4, 4); await st(() => { brumeval.game.gold = 3000; for (const [t, c, r] of [['canon', 3, 3], ['foudre', 4, 6], ['arcane', 1, 6], ['mine', 11, 1]]) brumeval.game.build(t, c, r); aim('right', cell(6, 4)); }); await wait(2500); check('les monstres avancent', await st(() => brumeval.game.enemies.length > 0 || brumeval.game.kills > 0)); await shot('4-vague');
+  await press('left', 'thumbstick'); r1 = await rig(); check('clic stick recentre', Math.abs(r1.s - await st(() => brumeval.xr.homeScale)) < .01);
+  await cellClick(4, 4); await st(() => { brumeval.game.gold = 3000; for (const [t, c, r] of [['canon', 3, 3], ['foudre', 5, 4], ['arcane', 3, 7], ['mine', 11, 1]]) brumeval.game.build(t, c, r); aim('right', cell(6, 4)); }); await wait(2500); check('les monstres avancent', await st(() => brumeval.game.enemies.length > 0 || brumeval.game.kills > 0)); await shot('4-vague');
   await click('pause'); check('pause', await st(() => brumeval.game.paused && brumeval.ui.menu === 'pause')); await wait(200); await shot('5-pause'); await click('resume'); check('reprise', await st(() => !brumeval.game.paused));
   await st(() => { const g = brumeval.game; g.lives = 1; g.spawn({ type: 'loup', wave: 1 }); g.enemies.at(-1).d = 1e3; }); await wait(400); check('écran de fin', await st(() => brumeval.ui.menu === 'end')); await shot('6-fin'); await click('quit'); await wait(200); check('retour au menu', await st(() => brumeval.ui.menu === 'title'));
   await st(() => brumeval.xr.exit()); await wait(400); check('sortie propre', await st(() => !brumeval.renderer.xr.isPresenting && brumeval.rig.scale.x === 1)); await shot('7-apres');
