@@ -1,0 +1,104 @@
+// Panneaux affichés dans le casque : dessinés sur un canvas 2D, posés sur un plan 3D, cliquables au rayon.
+import * as THREE from 'three';
+import { TOWERS, TOWER_IDS, DIFFICULTY, LAST_WAVE, MAX_LEVEL, waveInfo } from './config.js';
+
+export const UI = { wood: '#2b1912', wood2: '#3d261a', gold: '#e3ad48', ink: '#fbeccd', dim: '#cdb48f', btn: '#5f3d26', btnH: '#8a5c37', go: '#3d7a33', goH: '#54a045', bad: '#8d2f28', badH: '#b44339', sel: '#2a5aa8', selH: '#3a72cc', off: '#45332a' };
+const TITLE = 'Almendra, Georgia, serif', TEXT = '"Alegreya Sans", system-ui, sans-serif';
+
+export function statLines(game, t) {
+  const d = t.def, i = t.level - 1, up = t.level < MAX_LEVEL, f = v => String(+v.toFixed(v < 10 ? 1 : 0)).replace('.', ','), row = (label, a, b, u = '') => [label, f(a) + u, up && f(b) !== f(a) ? f(b) + u : null], out = [];
+  if (d.dmg) out.push(row(d.attack === 'ball' ? 'Dégâts de zone' : 'Dégâts', game.damageOf(t), up ? game.damageOf(t, t.level + 1) : 0));
+  if (d.rate) out.push(row('Tirs par seconde', 1 / d.rate[i], up ? 1 / d.rate[i + 1] : 0));
+  if (d.range) out.push(row('Portée (cases)', d.range[i], d.range[i + 1]));
+  if (d.slow) out.push(row('Ralentissement', d.slow[i] * 100, d.slow[i + 1] * 100, ' %'));
+  if (d.chain) out.push(row('Cibles touchées', d.chain[i], d.chain[i + 1]));
+  if (d.income) out.push(row('Or par vague', d.income[i], d.income[i + 1]));
+  if (d.aura) out.push(row('Bonus de dégâts', d.aura[i] * 100, d.aura[i + 1] * 100, ' %'));
+  return out;
+}
+export const waveText = n => waveInfo(n).map(w => `${w.count} ${w.name.toLowerCase()}${w.boss && w.count > 1 ? 's' : ''}${w.tag ? ` (${w.tag})` : ''}`).join(', ');
+export const inPlay = n => `${n} monstre${n > 1 ? 's' : ''} en jeu`;
+
+class Panel {
+  constructor(w, pw, ph, key, draw) {
+    this.w = w; this.h = w * ph / pw; this.pw = pw; this.ph = ph; this.key = key; this.paint = draw; this.buttons = []; this.hover = null; this.last = null; this.wait = 0;
+    const c = document.createElement('canvas'); c.width = pw; c.height = ph; this.g = c.getContext('2d');
+    this.tex = new THREE.CanvasTexture(c); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.anisotropy = 4;
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(this.w, this.h), new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, side: THREE.DoubleSide }));
+    this.mesh.renderOrder = 20; this.mesh.visible = false;
+  }
+  update(dt) {
+    if (!this.mesh.visible) { this.last = null; return; } this.wait -= dt;
+    const k = this.key() + '|' + this.hover; if (k === this.last || (this.wait > 0 && this.last !== null && k.split('|').pop() === this.last.split('|').pop())) return;
+    this.last = k; this.wait = .12; this.buttons = []; this.g.clearRect(0, 0, this.pw, this.ph); this.paint(this); this.tex.needsUpdate = true;
+  }
+  // Renvoie { t, id } si le rayon touche le panneau.
+  hit(ray) {
+    if (!this.mesh.visible) return null; const m = INV.copy(this.mesh.matrixWorld).invert(), o = O.copy(ray.origin).applyMatrix4(m), d = V.copy(ray.direction).transformDirection(m);
+    if (Math.abs(d.z) < 1e-5) return null; const t = -o.z / d.z; if (t <= 0) return null; const x = o.x + d.x * t, y = o.y + d.y * t; if (Math.abs(x) > this.w / 2 || Math.abs(y) > this.h / 2) return null;
+    const px = (x / this.w + .5) * this.pw, py = (.5 - y / this.h) * this.ph, b = this.buttons.find(b => px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h && !b.off);
+    return { t: P.set(x, y, 0).applyMatrix4(this.mesh.matrixWorld).distanceTo(ray.origin), id: b ? b.id : null, panel: this };
+  }
+  // ---- Dessin ----
+  box(x, y, w, h, r, fill, stroke, lw = 4) { const g = this.g; g.beginPath(); g.roundRect(x, y, w, h, r); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw; g.stroke(); } }
+  frame() { const { pw: w, ph: h } = this; this.box(5, 5, w - 10, h - 10, 34, UI.wood, UI.gold, 9); this.box(20, 20, w - 40, h - 40, 24, null, '#6d4a2a', 4); }
+  text(s, x, y, size, { c = UI.ink, a = 'left', w = 400, font = TEXT, max } = {}) { const g = this.g; g.font = `${w} ${size}px ${font}`; g.fillStyle = c; g.textAlign = a; g.textBaseline = 'middle'; g.fillText(s, x, y, max); return g.measureText(s).width; }
+  wrap(s, x, y, size, max, lh, o = {}) { this.g.font = `${o.w || 400} ${size}px ${TEXT}`; let l = ''; for (const w of s.split(' ')) { if (l && this.g.measureText(l + ' ' + w).width > max) { this.text(l, x, y, size, o); y += lh; l = w; } else l = l ? l + ' ' + w : w; } this.text(l, x, y, size, o); return y + lh; }
+  button(id, x, y, w, h, label, { kind = 'btn', size = 40, off = false, sub } = {}) {
+    const hot = this.hover === id && !off; this.buttons.push({ id, x, y, w, h, off }); this.box(x, y, w, h, 18, off ? UI.off : hot ? UI[kind + 'H'] : UI[kind], hot ? '#fff3cf' : off ? '#5a463a' : UI.gold, hot ? 7 : 4);
+    if (label) this.text(label, x + w / 2, y + h / 2 - (sub ? size * .45 : 0), size, { a: 'center', w: 700, c: off ? '#a08c78' : UI.ink, max: w - 24 }); if (sub) this.text(sub, x + w / 2, y + h / 2 + size * .62, size * .72, { a: 'center', c: off ? '#a08c78' : '#f0dcb4', max: w - 24 });
+  }
+  coin(x, y, r) { const g = this.g; g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = '#f6c343'; g.fill(); g.lineWidth = r * .22; g.strokeStyle = '#a86f14'; g.stroke(); g.beginPath(); g.arc(x, y, r * .5, 0, 7); g.strokeStyle = '#fbe08a'; g.lineWidth = r * .16; g.stroke(); }
+  heart(x, y, r) { const g = this.g; g.beginPath(); g.moveTo(x, y + r); g.bezierCurveTo(x - r * 1.9, y - r * .3, x - r * .9, y - r * 1.4, x, y - r * .45); g.bezierCurveTo(x + r * .9, y - r * 1.4, x + r * 1.9, y - r * .3, x, y + r); g.fillStyle = '#e8463c'; g.fill(); }
+}
+const INV = new THREE.Matrix4(), O = new THREE.Vector3(), V = new THREE.Vector3(), P = new THREE.Vector3();
+
+// app : { game, ui, icons, opts, save }
+export function makePanels(app) {
+  const { game, ui, icons } = app;
+  const palette = new Panel(.27, 1024, 880, () => [game.gold, game.lives, game.wave, game.countdown === null ? '' : Math.ceil(game.countdown), game.speed, ui.placing, game.canCallWave(), game.enemies.length, game.phase].join(), p => {
+    p.frame();
+    p.coin(84, 82, 28); p.text(game.gold, 126, 84, 58, { w: 800, c: '#ffd968' }); p.heart(414, 80, 27); p.text(game.lives, 456, 84, 58, { w: 800, c: game.lives <= 5 ? '#ff7a66' : UI.ink });
+    p.text(`Vague ${game.wave}${game.endless ? '' : ' / ' + LAST_WAVE}`, 980, 84, 46, { w: 700, a: 'right' });
+    TOWER_IDS.forEach((t, i) => {
+      const x = 40 + (i % 4) * 238, y = 134 + (i / 4 | 0) * 262, sel = ui.placing === t, poor = game.gold < TOWERS[t].cost;
+      p.button('pick:' + t, x, y, 226, 250, '', { kind: sel ? 'sel' : 'btn' }); p.g.globalAlpha = poor ? .45 : 1; p.g.drawImage(icons[t], x + 38, y + 4, 150, 150); p.g.globalAlpha = 1;
+      p.text(TOWERS[t].short, x + 113, y + 172, 40, { a: 'center', w: 700 }); p.coin(x + 74, y + 217, 16); p.text(TOWERS[t].cost, x + 100, y + 219, 40, { w: 800, c: poor ? '#ff8c78' : '#ffd968' });
+    });
+    p.button('pick:none', 40 + 3 * 238, 134 + 262, 226, 250, 'Pointer', { kind: ui.placing ? 'btn' : 'sel', size: 42, sub: 'améliorer, vendre' });
+    const n = game.wave + 1, can = game.canCallWave(), txt = game.phase !== 'play' ? '' : can ? waveText(n) : game.wave >= LAST_WAVE && !game.endless ? 'Dernière vague !' : 'Les monstres arrivent…';
+    p.button('wave', 40, 670, 632, 164, can ? `Lancer la vague ${n}${game.countdown !== null ? ` (${Math.ceil(game.countdown)} s)` : ''}` : inPlay(game.enemies.length), { kind: 'go', off: !can, size: 50, sub: txt });
+    p.button('speed', 688, 670, 140, 164, '×' + game.speed, { size: 60, sub: 'vitesse' }); p.button('pause', 844, 670, 140, 164, 'II', { size: 54, sub: 'pause' });
+  });
+
+  const tower = new Panel(.3, 900, 720, () => { const t = ui.selected; return t ? [t.id, t.level, t.buff, game.gold >= (game.upgradeCost(t) ?? 0), t.kills].join() : ''; }, p => {
+    const t = ui.selected; if (!t) return; p.frame(); p.g.drawImage(icons[t.type], 36, 30, 150, 150);
+    p.text(t.def.name, 200, 84, 58, { font: TITLE, w: 700, c: '#ffdf94', max: 560 }); p.text(`Niveau ${t.level} sur ${MAX_LEVEL}${t.def.dmg ? `, ${t.kills} monstre${t.kills > 1 ? 's' : ''} abattu${t.kills > 1 ? 's' : ''}` : ''}`, 200, 142, 36, { c: UI.dim });
+    p.button('close', 776, 44, 84, 84, '×', { size: 60 }); let y = 222;
+    for (const [l, a, b] of statLines(game, t)) { p.text(l, 56, y, 42, { c: UI.dim }); const w = p.text(a, 480, y, 44, { w: 800 }); if (b) { p.text('→', 498 + w, y, 40, { c: UI.dim }); p.text(b, 548 + w, y, 44, { w: 800, c: '#9be27a' }); } y += 58; }
+    if (t.buff) p.text(`Forge voisine : +${Math.round(t.buff * 100)} % de dégâts`, 56, y, 38, { c: '#ffb066' }); else if (!t.def.dmg) p.text(t.def.desc, 56, y, 38, { c: UI.dim, max: 780 });
+    const c = game.upgradeCost(t); p.button('upgrade', 40, 552, 500, 124, c === null ? 'Niveau maximum' : `Améliorer : ${c} or`, { kind: 'go', off: c === null || game.gold < c, size: 46 }); p.button('sell', 560, 552, 300, 124, `Vendre : +${game.sellValue(t)}`, { kind: 'bad', size: 42 });
+  });
+
+  const menu = new Panel(.92, 1240, 1000, () => [ui.menu, app.opts.difficulty, app.opts.hand, app.opts.sound, app.save?.wave, app.save?.gold].join(), p => {
+    p.frame(); const m = 620, big = (id, y, l, k = 'btn', o = {}) => p.button(id, 320, y, 600, 104, l, { kind: k, size: 48, ...o });
+    if (ui.menu === 'title') {
+      p.text('Brumeval', m, 130, 150, { a: 'center', font: TITLE, w: 700, c: '#ffdf94' }); p.text('Défends le château contre 20 vagues de monstres.', m, 226, 44, { a: 'center', c: UI.dim });
+      Object.entries(DIFFICULTY).forEach(([k, d], i) => p.button('diff:' + k, 170 + i * 304, 278, 290, 92, d.name, { kind: app.opts.difficulty === k ? 'sel' : 'btn', size: 44 }));
+      p.button('new', app.save ? 170 : 320, 392, app.save ? 442 : 600, 112, 'Nouvelle partie', { kind: 'go', size: 50 }); if (app.save) p.button('load', 628, 392, 442, 112, 'Reprendre', { kind: 'go', size: 50, sub: `vague ${app.save.wave}, ${app.save.gold} or` });
+      const R = app.opts.hand === 'right', a = R ? 'droite' : 'gauche', o = R ? 'gauche' : 'droite', b = R ? 'A' : 'X', c = R ? 'B' : 'Y', d = R ? 'X' : 'A', e = R ? 'Y' : 'B';
+      [[`Gâchette (${a})`, 'construire ou choisir une tour'], [`${b} et ${c}`, `améliorer la tour visée, annuler`], [`Stick (${a})`, '← → changer de tour, ↑ ↓ zoomer'], ['Poignées', 'saisir la carte ; à deux mains, zoomer et tourner'], [`${d} et ${e} (${o})`, 'lancer la vague, changer la vitesse'], [`Stick (${o})`, '← → tourner la carte, ↑ ↓ l’incliner']]
+        .forEach(([k, v], i) => { p.text(k, 420, 556 + i * 50, 38, { a: 'right', w: 700, c: '#ffd968' }); p.text(v, 446, 556 + i * 50, 38, { max: 740 }); });
+      p.button('hand', 170, 868, 442, 84, `Main qui vise : ${a}`, { size: 36 }); p.button('sound', 628, 868, 442, 84, `Son : ${app.opts.sound ? 'activé' : 'coupé'}`, { size: 36 });
+    } else if (ui.menu === 'pause') {
+      p.text('Pause', m, 130, 120, { a: 'center', font: TITLE, w: 700, c: '#ffdf94' });
+      big('resume', 230, 'Reprendre', 'go'); big('recenter', 352, 'Replacer la carte devant moi'); big('hand', 474, `Main qui vise : ${app.opts.hand === 'right' ? 'droite' : 'gauche'}`); big('sound', 596, `Son : ${app.opts.sound ? 'activé' : 'coupé'}`); big('quit', 718, 'Abandonner la partie', 'bad'); big('exitvr', 840, 'Quitter la VR');
+    } else if (ui.menu === 'end') {
+      const won = game.phase === 'won'; p.text(won ? 'Victoire !' : 'Le château est tombé', m, 170, won ? 150 : 104, { a: 'center', font: TITLE, w: 700, c: won ? '#ffdf94' : '#ff9a86' });
+      p.text(won ? `Brumeval est sauvé, avec ${game.lives} vies restantes.` : `Tu as tenu jusqu’à la vague ${game.wave}.`, m, 300, 50, { a: 'center' }); p.text(`${game.kills} monstres abattus en difficulté ${DIFFICULTY[game.difficulty].name.toLowerCase()}`, m, 366, 42, { a: 'center', c: UI.dim });
+      if (won) big('endless', 470, 'Continuer sans fin', 'go'); big('new', won ? 594 : 470, 'Rejouer', won ? 'btn' : 'go'); big('quit', won ? 718 : 594, 'Retour au menu');
+    }
+  });
+  const toast = new Panel(.7, 1100, 200, () => ui.toast?.text + ui.toast?.sub, p => { if (!ui.toast) return; const s = ui.toast.sub; p.box(6, 6, 1088, 188, 40, '#2b1912ee', UI.gold, 7); p.text(ui.toast.text, 550, s ? 72 : 100, 64, { a: 'center', font: TITLE, w: 700, c: '#ffdf94', max: 1030 }); if (s) p.text(s, 550, 142, 42, { a: 'center', max: 1030 }); });
+  return { palette, tower, menu, toast, all: [menu, tower, palette, toast] };
+}

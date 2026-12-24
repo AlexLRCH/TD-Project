@@ -1,0 +1,18 @@
+{
+  "name": "brumeval",
+  "version": "1.0.0",
+  "description": "Tower defense en VR pour Meta Quest",
+  "scripts": {
+    "sim": "node test/sim.mjs"
+  },
+  "dependencies": {
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "@fontsource/alegreya-sans": "^5.3.1",
+    "@fontsource/almendra": "^5.3.1",
+    "iwer": "^2.10.0"
+  },
+  "type": "module",
+  "private": true
+}

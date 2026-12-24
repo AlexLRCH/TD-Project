@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Brumeval</title>
+<meta name="claude:search" content="Brumeval, un jeu de tower defense médiéval-fantastique en 3D, jouable en réalité virtuelle sur Meta Quest ou à la souris. On place et améliore des tours sur les cases d'une île flottante pour arrêter 20 vagues de monstres sur leur chemin vers le château. Style low-poly coloré, vue de dieu, proche des cartes tower defense des jeux de stratégie.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+<style>
+@font-face{font-family:Almendra;font-weight:700;src:url(fonts/almendra-latin-700-normal.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"Alegreya Sans";font-weight:400;src:url(fonts/alegreya-sans-latin-400-normal.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"Alegreya Sans";font-weight:700;src:url(fonts/alegreya-sans-latin-700-normal.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"Alegreya Sans";font-weight:800;src:url(fonts/alegreya-sans-latin-800-normal.woff2) format("woff2");font-display:swap}
+:root{color-scheme:dark;--wood:#2b1912;--wood2:#432a1c;--gold:#e3ad48;--ink:#fbeccd;--dim:#d3bb97;--go:#3d7a33;--sel:#2a5aa8;--bad:#8d2f28}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{height:100%}body{margin:0;overflow:hidden;background:#e9a878;color:var(--ink);font:18px/1.4 "Alegreya Sans",system-ui,sans-serif}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+button{font:700 18px/1.15 "Alegreya Sans",system-ui,sans-serif;color:var(--ink);background:#5f3d26;border:2px solid var(--gold);border-radius:9px;min-height:44px;padding:8px 16px;cursor:pointer}
+button:hover:not(:disabled){filter:brightness(1.25)}button:focus-visible{outline:3px solid #fff;outline-offset:2px}button:disabled{background:#45332a;border-color:#6a5445;color:#b5a08a;cursor:default}
+button.go:enabled{background:var(--go)}button.bad:enabled{background:var(--bad)}button[aria-pressed=true]{background:var(--sel)}
+h1,h2{font-family:Almendra,Georgia,serif;font-weight:700;color:#ffdf94;margin:0;line-height:1}h1{font-size:clamp(56px,8vw,80px)}h2{font-size:40px}
+.panel{background:var(--wood);border:3px solid var(--gold);border-radius:14px;box-shadow:inset 0 0 0 4px var(--wood),inset 0 0 0 5px #6d4a2a,0 10px 30px #2b191266}
+.menu{position:fixed;display:none;gap:14px;padding:26px 28px;max-height:calc(100% - 24px);overflow:auto}
+#title{left:clamp(12px,4vw,56px);top:50%;transform:translateY(-50%);width:min(430px,calc(100% - 24px))}#pause,#end{left:50%;top:50%;transform:translate(-50%,-50%);width:min(400px,calc(100% - 24px))}
+[data-menu=title] #title,[data-menu=pause] #pause,[data-menu=end] #end{display:grid}
+.menu p{margin:0;color:var(--dim)}.row{display:flex;gap:8px}.row button{flex:1;padding-inline:8px}.menu>button{font-size:21px;min-height:52px}
+#hud{position:fixed;inset:0;pointer-events:none;display:none}[data-menu=""] #hud,[data-menu=pause] #hud{display:block}#hud .panel,#hud button{pointer-events:auto}
+#stats{position:absolute;left:12px;top:12px;display:flex;gap:20px;padding:9px 18px;font-size:23px;font-weight:800;font-variant-numeric:tabular-nums}#stats span{display:flex;align-items:center;gap:7px}#stats small{font-size:17px;font-weight:400;color:var(--dim)}
+#gold{color:#ffd968}.coin{width:18px;height:18px;border-radius:50%;background:#f6c343;border:3px solid #a86f14}.heart{width:20px;height:18px;fill:#e8463c}
+#top{position:absolute;right:12px;top:12px;display:flex;gap:8px}
+#dock{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:flex;gap:12px;padding:12px;max-width:calc(100% - 24px)}
+#cards{display:flex;gap:6px}.card{display:grid;justify-items:center;width:82px;padding:4px 2px 7px;font-size:16px;border-color:#8a6236}.card canvas{width:58px;height:58px}.card b{color:#ffd968;font-weight:800}.card.on{background:var(--sel);border-color:#fff3cf}.card.poor canvas{opacity:.4}.card.poor b{color:#ff9682}
+#side{display:grid;gap:4px;width:236px;align-content:stretch}#waveBtn{display:grid;gap:3px;align-content:center;padding:6px 10px}#waveInfo{font-weight:400;font-size:15px}
+#hint{position:absolute;left:50%;bottom:152px;transform:translateX(-50%);margin:0;padding:3px 14px;border-radius:20px;background:#2b1912cc;font-size:16px;white-space:nowrap;max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis}
+#tower{position:absolute;right:12px;top:72px;width:min(310px,calc(100% - 24px));padding:18px;display:grid;gap:10px}#tower h2{font-size:28px}#tower p{margin:0;color:var(--dim)}
+#tStats div{display:flex;gap:8px;align-items:baseline;padding:2px 0}#tStats span{flex:1;color:var(--dim)}#tStats i{font-style:normal;font-weight:800;color:#9be27a}
+#toast{position:absolute;left:50%;top:70px;transform:translate(-50%,-14px);opacity:0;transition:.25s;text-align:center;width:max-content;padding:10px 26px;max-width:calc(100% - 24px)}#toast.show{opacity:1;transform:translate(-50%,0)}#toastT{font:700 27px/1.1 Almendra,Georgia,serif;color:#ffdf94}
+#boot{position:fixed;inset:0;display:grid;place-items:center;font:700 34px Almendra,Georgia,serif;color:#4a2414}.ready #boot,.xr #hud,.xr .menu{display:none!important}
+claude-share:not(:defined){display:none}#keys{font-size:16px}#xrNote:empty{display:none}
+@media(max-width:940px){#dock{flex-direction:column;gap:8px;padding:8px;width:calc(100% - 24px)}#cards{overflow-x:auto}.card{flex:1 0 66px;width:auto}.card canvas{width:46px;height:46px}#side{width:auto}#hint{bottom:196px}#stats{gap:12px;font-size:20px;padding:8px 12px}#stats small{display:none}#top button{padding:8px 11px}#tower{top:auto;bottom:228px;padding:12px;gap:6px}}
+@media(max-width:600px){#title{top:auto;bottom:12px;transform:none;left:12px;padding:18px;gap:10px}#keys{display:none}}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+</style>
+</head>
+<body data-menu="title">
+<div id="boot">Brumeval se prépare…</div>
+<canvas id="view" aria-label="Plateau de jeu en 3D"></canvas>
+
+<div id="hud">
+  <div id="stats" class="panel"><span><i class="coin"></i><b id="gold">0</b><small>or</small></span><span><svg class="heart" viewBox="0 0 20 18"><path d="M10 18C-4 8 3-3 10 4c7-7 14 4 0 14z"/></svg><b id="lives">0</b><small>vies</small></span><span><small>Vague</small><b id="waveN">0</b></span></div>
+  <div id="top"><button id="speedBtn" data-act="speed" aria-label="Vitesse du jeu">×1</button><button data-act="pause">Pause</button></div>
+  <div id="toast" class="panel" role="status"><div id="toastT"></div><div id="toastS"></div></div>
+  <div id="tower" class="panel" hidden><h2 id="tName"></h2><p id="tLevel"></p><div id="tStats"></div><button id="upBtn" class="go" data-act="upgrade"></button><div class="row"><button id="sellBtn" class="bad" data-act="sell"></button><button data-act="close">Fermer</button></div></div>
+  <p id="hint"></p>
+  <div id="dock" class="panel"><div id="cards"></div><div id="side"><button id="waveBtn" class="go" data-act="wave"><span></span><span id="waveInfo"></span></button></div></div>
+</div>
+
+<section id="title" class="menu panel">
+  <h1>Brumeval</h1><p>Place tes tours, améliore-les et défends le château contre 20 vagues de monstres.</p>
+  <div class="row" role="group" aria-label="Difficulté"><button data-act="diff:facile" data-diff="facile">Facile</button><button data-act="diff:normal" data-diff="normal">Normal</button><button data-act="diff:difficile" data-diff="difficile">Difficile</button></div>
+  <button id="vrBtn" class="go" data-act="vr" hidden>Entrer en VR</button><button id="arBtn" class="go" data-act="ar" hidden>Réalité mixte, dans ta pièce</button>
+  <button id="playBtn" class="go" data-act="new">Jouer à l’écran</button><button id="loadBtn" data-act="load" hidden></button><button class="sound" data-act="sound"></button>
+  <claude-share></claude-share><p id="xrNote"></p><p id="keys">Souris : clic pour construire, clic droit pour tourner la vue, molette pour zoomer.</p>
+</section>
+<section id="pause" class="menu panel"><h2>Pause</h2><button class="go" data-act="resume">Reprendre</button><button class="sound" data-act="sound"></button><button class="bad" data-act="quit">Abandonner la partie</button></section>
+<section id="end" class="menu panel"><h2 id="endTitle"></h2><p id="endText"></p><button id="endlessBtn" class="go" data-act="endless">Continuer sans fin</button><button data-act="new">Rejouer</button><button data-act="quit">Retour au menu</button></section>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
