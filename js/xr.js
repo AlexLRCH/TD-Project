@@ -21,8 +21,9 @@ export class XR {
       const line = new THREE.Mesh(new THREE.CylinderGeometry(.0012, .0026, 1, 6).rotateX(-Math.PI / 2).translate(0, 0, -.5), new THREE.MeshBasicMaterial({ color: 0xfff0b8, transparent: true, opacity: .75 })); line.renderOrder = 15; c.add(line);
       h.line = line; h.wands = [wand(true), wand(false)]; c.add(...h.wands);
       c.addEventListener('connected', e => { h.src = e.data; h.side = e.data.handedness; h.prev = []; });
-      c.addEventListener('disconnected', () => { h.src = null; h.side = null; h.squeeze = false; });
+      c.addEventListener('disconnected', () => { app.paint = null; h.src = null; h.side = null; h.squeeze = false; });
       c.addEventListener('selectstart', () => { if (h === this.pointer()) app.trigger(h); else app.offTrigger(h); });
+      c.addEventListener('selectend', () => { app.paint = null; });
       c.addEventListener('squeezestart', () => { h.squeeze = true; this.startGrab(); }); c.addEventListener('squeezeend', () => { h.squeeze = false; this.startGrab(); });
       return h;
     });
@@ -110,12 +111,12 @@ export class XR {
   face(m) { m.quaternion.setFromRotationMatrix(LOOK.lookAt(this.headPhys, m.position, UP)); }
   placePanels() {
     const { menu, tower, palette, toast } = this.app.panels, { ui, game } = this.app, o = this.other();
-    menu.mesh.visible = !!ui.menu; if (ui.menu && !this.panelsPlaced) { this.panelsPlaced = true; menu.mesh.position.copy(this.front(1.05, -.04)); this.rig.updateMatrixWorld(true); this.face(menu.mesh); } if (!ui.menu) this.panelsPlaced = false;
+    menu.mesh.visible = !!ui.menu; if (ui.menu && !this.panelsPlaced) { this.panelsPlaced = true; menu.mesh.position.copy(this.front(1.08, -.1)); this.rig.updateMatrixWorld(true); this.face(menu.mesh); } if (!ui.menu) this.panelsPlaced = false;
     palette.mesh.visible = !ui.menu;
     if (o) { if (palette.mesh.parent !== o.c) o.c.add(palette.mesh); palette.mesh.position.set(o.side === 'left' ? -.03 : .03, .055, -.02); palette.mesh.rotation.set(-.85, 0, 0); this.palFixed = false; }
     else { if (palette.mesh.parent !== this.rig) this.rig.add(palette.mesh); if (!this.palFixed) { this.palFixed = true; palette.mesh.position.copy(this.front(.6, -.32, this.app.opts.hand === 'right' ? -.36 : .36)); this.rig.updateMatrixWorld(true); this.face(palette.mesh); } }
     const t = ui.selected; tower.mesh.visible = !!t && !ui.menu;
-    if (t && !ui.menu) { const h = t.def.h[t.level - 1] * TOWER_SCALE + .3, q = this.rig.worldToLocal(A.set(t.x, h, t.z)); const k = THREE.MathUtils.clamp(q.distanceTo(this.headPhys) / .72, .8, 2.4); q.y += .115 * k; tower.mesh.scale.setScalar(k); tower.mesh.position.copy(q); this.face(tower.mesh); }
+    if (t && !ui.menu) { const h = t.y + t.def.h[t.level - 1] * TOWER_SCALE + .3, q = this.rig.worldToLocal(A.set(t.x, h, t.z)); const k = THREE.MathUtils.clamp(q.distanceTo(this.headPhys) / .72, .8, 2.4); q.y += .115 * k; tower.mesh.scale.setScalar(k); tower.mesh.position.copy(q); this.face(tower.mesh); }
     toast.mesh.visible = !!ui.toast && !ui.menu;
     if (toast.mesh.visible && ui.toast !== this.lastToast) { this.lastToast = ui.toast; toast.mesh.position.copy(this.front(1.25, .02)); this.rig.updateMatrixWorld(true); this.face(toast.mesh); }
     for (const p of [menu, tower, toast]) if (p.mesh.parent !== this.rig) this.rig.add(p.mesh);

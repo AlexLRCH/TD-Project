@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../vendor/OrbitControls.js';
-import { COLS, ROWS, TOWERS, TOWER_IDS, FLOOR, TOWER_SCALE, cellX, cellZ, cellKey, waveInfo } from './config.js';
-import { Game, migrate, PATH_CELLS } from './game.js';
+import { COLS, ROWS, TOWER_IDS, FLOOR, TOWER_SCALE, cellX, cellZ, cellKey, waveInfo, mapOf } from './config.js';
+import { Game, migrate } from './game.js';
 import { makeWorld, makeSky } from './world.js';
 import { Renderer3D, makeIcons } from './render.js';
 import { makePanels, waveText } from './panels.js';
@@ -28,8 +28,11 @@ Object.assign(sun.shadow.camera, { left: -11.5, right: 11.5, top: 11, bottom: -1
 const game = new Game(), view3d = new Renderer3D(scene), world = makeWorld(view3d.mat), sky = makeSky(); scene.add(world.group); rig.add(sky.group);
 const app = {
   game, renderer, rig, controls, ui: { menu: 'title', placing: null, selected: null, toast: null }, hover: null, rayObj: new THREE.Ray(),
-  opts: { difficulty: 'normal', hand: 'right', sound: true, ...store.get('opts') }, save: migrate(store.get('save')), icons: makeIcons(renderer, view3d.geo),
+  opts: { difficulty: 'normal', map: 'classique', hand: 'right', sound: true, ...store.get('opts') }, icons: makeIcons(renderer, view3d.geo), paint: null,
+  // Une partie sauvegardée par mode de jeu.
+  saves: { classique: migrate(store.get('save')), labyrinthe: store.get('save.labyrinthe') }, get save() { return this.saves[this.opts.map]; },
 };
+app.opts.map = mapOf(app.opts.map);
 const { ui } = app; setSound(app.opts.sound);
 app.panels = makePanels(app);
 
@@ -47,11 +50,13 @@ app.pointRay = ray => {
 };
 app.aim = ray => {
   let best = null, t = Infinity;
-  for (const w of game.towers.values()) { const h = (w.def.h[w.level - 1] + (w.def.building ? .05 : .22)) * TOWER_SCALE; BOX.min.set(w.x - .42, 0, w.z - .42); BOX.max.set(w.x + .42, h, w.z + .42); if (ray.intersectBox(BOX, PT)) { const d = PT.distanceTo(ray.origin); if (d < t) { t = d; best = { c: w.c, r: w.r, tower: w, point: PT.clone() }; } } }
-  if (!best && ray.intersectPlane(PLANE, PT)) { const c = Math.round(PT.x + (COLS - 1) / 2), r = Math.round(PT.z + (ROWS - 1) / 2); if (!game.inGrid(c, r)) return null; if (PATH_CELLS.has(cellKey(c, r))) ray.intersectPlane(DEEP, PT);      // au-dessus du chemin, le rayon descend jusqu'au fond
+  for (const w of game.towers.values()) { const h = (w.def.h[w.level - 1] + (w.def.building ? .05 : .22)) * TOWER_SCALE; BOX.min.set(w.x - .42, w.y, w.z - .42); BOX.max.set(w.x + .42, w.y + h, w.z + .42); if (ray.intersectBox(BOX, PT)) { const d = PT.distanceTo(ray.origin); if (d < t) { t = d; best = { c: w.c, r: w.r, tower: w, point: PT.clone() }; } } }
+  if (!best && ray.intersectPlane(PLANE, PT)) {
+    const at = () => [Math.round(PT.x + (COLS - 1) / 2), Math.round(PT.z + (ROWS - 1) / 2)], low = game.land.low; let [c, r] = at(); if (!game.inGrid(c, r)) return null;
+    if (low.has(cellKey(c, r))) { ray.intersectPlane(DEEP, PT); if (game.map.maze) { [c, r] = at(); if (!low.has(cellKey(c, r))) return { t: PT.distanceTo(ray.origin), point: PT.clone() }; } }      // au-dessus du chemin, le rayon descend jusqu'au fond
     t = PT.distanceTo(ray.origin); best = { c, r, tower: game.towerAt(c, r), point: PT.clone() }; }
   if (!best) return null;
-  app.hover = { c: best.c, r: best.r, x: cellX(best.c), z: cellZ(best.r), tower: best.tower, ok: game.isFree(best.c, best.r) && (!ui.placing || game.gold >= TOWERS[ui.placing].cost) };
+  app.hover = { c: best.c, r: best.r, x: cellX(best.c), z: cellZ(best.r), tower: best.tower, ok: ui.placing ? !game.refusal(ui.placing, best.c, best.r) : game.isFree(best.c, best.r), swap: !!ui.placing && game.replaces(ui.placing, best.c, best.r) };
   return { t, point: best.point };
 };
 app.zoomPoint = () => app.hover ? PT.set(app.hover.x, 0, app.hover.z).clone() : new THREE.Vector3();
@@ -60,19 +65,26 @@ app.zoomPoint = () => app.hover ? PT.set(app.hover.x, 0, app.hover.z).clone() : 
 const toast = (text, sub = '', time = 2.6) => { ui.toast = { text, sub, until: performance.now() + time * 1000 }; };
 app.clickBoard = () => {
   const h = app.hover; if (!h) { ui.selected = null; return; }
-  if (h.tower) { ui.selected = ui.selected === h.tower ? null : h.tower; ui.placing = null; sfx('click'); return; }
+  if (h.tower && !h.swap) { ui.selected = ui.selected === h.tower ? null : h.tower; ui.placing = null; sfx('click'); return; }
   if (!ui.placing) { if (ui.selected) ui.selected = null; else if (game.isFree(h.c, h.r)) toast('Choisis d’abord une tour', xr.session ? 'sur la tablette, dans ton autre main' : 'dans la barre du bas'); return; }
-  game.build(ui.placing, h.c, h.r);
+  game.build(ui.placing, h.c, h.r); if (brick()) app.paint = { c: h.c, r: h.r };
+};
+// Labyrinthe, gâchette ou bouton maintenu avec la tour la moins chère : on trace un mur case après case.
+const brick = () => !!ui.placing && !!game.map.defs[ui.placing].brick;
+app.drawWall = () => {
+  const p = app.paint, h = app.hover; if (!p || !h || ui.menu || !brick() || (h.c === p.c && h.r === p.r)) return;
+  p.c = h.c; p.r = h.r; if (h.tower) return; const why = game.refusal(ui.placing, h.c, h.r); if (!why || why === 'gold') game.build(ui.placing, h.c, h.r); if (why === 'gold') app.paint = null;
 };
 app.trigger = h => {
   initAudio(); app.xr.rig.updateMatrixWorld(true); app.pointRay(app.xr.ray(h, app.rayObj)); app.xr.pulse(h, .35, 18);
   if (app.button) { sfx('click'); app.act(app.button); } else if (!ui.menu && !app.panels.all.some(p => p.hit(app.rayObj) && p !== app.panels.toast)) app.clickBoard();
 };
 app.offTrigger = () => { if (!ui.menu) toast(`Tu vises avec la main ${app.opts.hand === 'right' ? 'droite' : 'gauche'}`, 'à changer dans le menu pause'); };
-app.cycle = d => { if (ui.menu) return; const i = TOWER_IDS.indexOf(ui.placing); ui.placing = TOWER_IDS[(i + d + TOWER_IDS.length + (i < 0 && d < 0 ? 1 : 0)) % TOWER_IDS.length]; ui.selected = null; sfx('hover'); };
+app.cycle = d => { if (ui.menu) return; const T = TOWER_IDS, i = T.indexOf(ui.placing); ui.placing = T[(i + d + T.length + (i < 0 && d < 0 ? 1 : 0)) % T.length]; ui.selected = null; sfx('hover'); };
 app.autoPause = () => { if (!ui.menu && game.phase === 'play') app.act('pause'); };
 const homeView = () => { if (!renderer.xr.isPresenting) { camera.position.copy(HOME).multiplyScalar(innerWidth < innerHeight ? 1.4 : 1); controls.target.set(0, 0, 1.45); } };
-const start = () => { homeView(); ui.menu = null; ui.selected = null; ui.placing = 'archer'; game.paused = false; };
+const start = () => { homeView(); ui.menu = null; ui.selected = null; ui.placing = 'archer'; app.paint = null; game.paused = false; };
+const toMenu = () => { game.reset(app.opts.difficulty, app.opts.map); game.phase = 'menu'; ui.menu = 'title'; ui.selected = null; ui.placing = null; };
 app.act = id => {
   initAudio(); const [a, b] = id.split(':'), playing = !ui.menu && game.phase === 'play';
   if (a === 'pick') { ui.placing = b === 'none' || ui.placing === b ? null : b; ui.selected = null; }
@@ -82,33 +94,36 @@ app.act = id => {
   else if (a === 'resume') { ui.menu = null; game.paused = false; }
   else if (a === 'upgrade') { if (ui.selected) game.upgrade(ui.selected); }
   else if (a === 'quickUpgrade') { const t = app.hover?.tower || ui.selected; if (playing && t) { if (game.upgradeCost(t) === null) toast('Niveau maximum atteint'); else game.upgrade(t); } }
-  else if (a === 'sell') { if (ui.selected) { game.sell(ui.selected); ui.selected = null; } }
+  else if (a === 'sell') { if (ui.selected && game.sell(ui.selected)) ui.selected = null; }
   else if (a === 'close') ui.selected = null;
   else if (a === 'cancel') { if (ui.selected) ui.selected = null; else ui.placing = null; }
   else if (a === 'diff') app.opts.difficulty = b;
+  else if (a === 'map') { if (ui.menu === 'title') { app.opts.map = mapOf(b); toMenu(); } }
   else if (a === 'hand') app.opts.hand = app.opts.hand === 'right' ? 'left' : 'right';
   else if (a === 'sound') { app.opts.sound = !app.opts.sound; setSound(app.opts.sound); }
-  else if (a === 'new') { app.setSave(null); game.reset(app.opts.difficulty); start(); toast('Place tes premières tours', 'puis lance la vague 1 quand tu es prêt', 4); }
+  else if (a === 'new') { app.setSave(null, app.opts.map); game.reset(app.opts.difficulty, app.opts.map); start(); if (game.map.maze) toast('Dessine ton labyrinthe', 'les monstres prennent toujours le trajet le plus court', 5); else toast('Place tes premières tours', 'puis lance la vague 1 quand tu es prêt', 4); }
   else if (a === 'load') { if (app.save) { game.load(app.save); start(); } }
   else if (a === 'endless') { game.continueEndless(); start(); }
-  else if (a === 'quit') { game.reset(app.opts.difficulty); game.phase = 'menu'; ui.menu = 'title'; ui.selected = null; ui.placing = null; }
+  else if (a === 'quit') toMenu();
   else if (a === 'recenter') { app.xr.recenter(); ui.menu = null; game.paused = false; }
   else if (a === 'exitvr') app.xr.exit();
   else if (a === 'vr' || a === 'ar') app.xr.enter(a === 'vr' ? 'immersive-vr' : 'immersive-ar').catch(e => { $('xrNote').textContent = 'La VR n’a pas pu démarrer : ' + e.message; });
-  if (['diff', 'hand', 'sound'].includes(a)) store.set('opts', app.opts);
+  if (['diff', 'map', 'hand', 'sound'].includes(a)) store.set('opts', app.opts);
 };
-app.setSave = s => { app.save = s; store.set('save', s); };
+app.setSave = (s, id = game.mapId) => { app.saves[id] = s; store.set(id === 'classique' ? 'save' : 'save.' + id, s); };
 
 // ---- Réactions aux événements du jeu ----
 const L = new THREE.Vector3(), eye = new THREE.Vector3(), INV = new THREE.Matrix4();
 const panOf = d => d?.x === undefined ? 0 : L.set(d.x, 0, d.z).applyMatrix4(INV).normalize().x * .8;
 const say = (n, d, vol = 1) => sfx(n, panOf(d), vol);
+const NO = { gold: ['Pas assez d’or'], block: ['Le passage doit rester ouvert', 'les monstres ont besoin d’un chemin jusqu’à la porte'], monster: ['Un monstre est sur cette case'], sell: ['Vente impossible pendant une vague', 'attends que les monstres soient partis'] };
 const SHOT = { arrow: 'arrow', ball: 'ball', frost: 'frost', beam: 'beam', chain: 'chain' };
 game.on((type, d) => {
+  if (type === 'reset') { world.show(game.mapId); view3d.setMap(game.mapId); }
   view3d.event(type, d);
   if (type === 'shoot') say(SHOT[d.def.attack], d, .4); else if (type === 'boom') say('boom', d, .5); else if (type === 'kill') say(d.def.boss ? 'boss' : 'kill', d, d.def.boss ? 1.4 : .6);
   else if (type === 'build' || type === 'upgrade' || type === 'sell') { say(type, d); app.xr.pulse(app.xr.pointer(), .7, 45); }
-  else if (type === 'deny') { sfx('deny'); if (d.why === 'gold') toast('Pas assez d’or'); app.xr.pulse(app.xr.pointer(), .4, 90); }
+  else if (type === 'deny') { sfx('deny'); if (NO[d.why]) toast(...NO[d.why]); app.xr.pulse(app.xr.pointer(), .4, 90); }
   else if (type === 'interest') sfx('interest', 0, .5);
   else if (type === 'leak') { say('leak', d); app.xr.pulse(app.xr.pointer(), 1, 160); app.xr.pulse(app.xr.other(), 1, 160); }
   else if (type === 'wave') { sfx('horn'); toast(waveInfo(d.n).some(w => w.boss) ? `Vague ${d.n} : un boss approche` : `Vague ${d.n}`, waveText(d.n), 3.2); }
@@ -119,6 +134,7 @@ game.on((type, d) => {
 
 // ---- Casque ----
 const xr = app.xr = new XR(app);
+toMenu();
 app.onXR = on => {
   controls.enabled = !on; sky.group.visible = !(on && xr.passthrough); sun.shadow.mapSize.setScalar(on ? 1536 : 2048); sun.shadow.map?.dispose(); sun.shadow.map = null; slow = 0; quality = 2; renderer.shadowMap.autoUpdate = true; sun.castShadow = true;
   for (const p of app.panels.all) p.mesh.visible = false;
@@ -135,7 +151,11 @@ app.onXR = on => {
 const RC = new THREE.Raycaster(), ndc = new THREE.Vector2(); let mouse = null, downAt = null;
 const aimAt = e => { const r = renderer.domElement.getBoundingClientRect(); mouse = ndc.set((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2).clone(); };
 const el = renderer.domElement; el.addEventListener('pointermove', aimAt); el.addEventListener('pointerleave', () => { mouse = null; }); el.addEventListener('contextmenu', e => e.preventDefault());
-el.addEventListener('pointerdown', e => { aimAt(e); downAt = [e.clientX, e.clientY, e.button]; });
+el.addEventListener('pointerdown', e => {
+  aimAt(e); downAt = [e.clientX, e.clientY, e.button];
+  if (e.button === 0 && e.pointerType === 'mouse' && brick() && !ui.menu && !xr.session) { camera.updateMatrixWorld(); RC.setFromCamera(mouse, camera); app.hover = null; app.aim(RC.ray); if (app.hover && !app.hover.tower) { app.clickBoard(); downAt = null; } }
+});
+addEventListener('pointerup', () => { app.paint = null; });
 el.addEventListener('pointerup', e => { if (!downAt || downAt[2] !== 0 || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 8 || ui.menu || xr.session) return; aimAt(e); camera.updateMatrixWorld(); RC.setFromCamera(mouse, camera); app.hover = null; app.aim(RC.ray); app.clickBoard(); if (e.pointerType !== 'mouse') mouse = null; });
 addEventListener('keydown', e => {
   if (e.target.closest?.('button') && (e.key === ' ' || e.key === 'Enter')) return; const n = +e.key;
@@ -147,7 +167,7 @@ addEventListener('resize', resize); resize();
 
 // ---- Boucle ----
 const hud = makeHud(app); let last = 0, hudT = 0, cells = null, cellsKey = '', slow = 0, quality = 2, tick = 0;
-function freeCells() { const k = game.towers.size + '/' + game.nextId; if (k !== cellsKey) { cellsKey = k; cells = []; for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (game.isFree(c, r)) cells.push([cellX(c), cellZ(r)]); } return cells; }
+function freeCells() { const k = game.mapId + game.version; if (k !== cellsKey) { cellsKey = k; cells = []; for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (game.isFree(c, r)) cells.push([cellX(c), cellZ(r)]); } return cells; }
 renderer.setAnimationLoop((time, frame) => {
   const dt = Math.min(.1, Math.max(0, (time - last) / 1000)), presenting = renderer.xr.isPresenting; last = time; tick++;
   if (ui.toast && performance.now() > ui.toast.until) ui.toast = null;
@@ -162,8 +182,11 @@ renderer.setAnimationLoop((time, frame) => {
     controls.update(); camera.updateMatrixWorld(); eye.setFromMatrixPosition(camera.matrixWorld); INV.copy(camera.matrixWorld).invert(); app.hover = null;
     if (mouse && !ui.menu) { RC.setFromCamera(mouse, camera); app.aim(RC.ray); }
   }
-  game.update(dt);
-  view3d.frame(game, dt, { eye, placing: ui.menu ? null : ui.placing, hover: ui.menu ? null : app.hover, selected: ui.selected, cells: ui.placing && !ui.menu ? freeCells() : null });
+  app.drawWall(); game.update(dt);
+  // Labyrinthe : trajet actuel, ou celui qu'on obtiendrait en construisant sur la case visée.
+  const h = app.hover, peek = game.map.maze && !ui.menu && ui.placing && h && !h.tower && game.isFree(h.c, h.r) ? game.preview(h.c, h.r) : null; app.peek = peek;
+  const route = game.map.maze && game.phase === 'play' ? peek?.ok() ? peek.route : game.route : null;
+  view3d.frame(game, dt, { eye, placing: ui.menu ? null : ui.placing, hover: ui.menu ? null : app.hover, selected: ui.selected, cells: ui.placing && !ui.menu ? freeCells() : null, route, better: !!route && route.len > game.route.len + .05 });
   world.update(time / 1000); sky.update(time / 1000); if (presenting) for (const p of app.panels.all) p.update(dt);
   tickMusic(game.enemies.length > 0 && !game.paused); if ((hudT -= dt) <= 0) { hudT = .08; hud(presenting); }
   renderer.render(scene, camera);

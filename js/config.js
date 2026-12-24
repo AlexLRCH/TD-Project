@@ -14,6 +14,8 @@ export const DECOR = {
   tree: [[0, 0], [1, 0], [0, 4], [0, 11], [15, 11], [14, 11], [15, 5], [7, 11]],
   rock: [[6, 0], [4, 11], [15, 8], [0, 7]],
 };
+// Mode labyrinthe : l'arène, au niveau du chemin. Rectangles de cases [x0, x1, y0, y1], bornes de fin exclues.
+export const ARENA = { spawn: [0, 10], gate: [14, 3], rects: [[1, 12, 1, 3], [1, 15, 3, 11]], hall: [0, 1, 9, 11], porch: [13, 15, 3, 4] };
 export const RESERVED = [0, 1, 2].flatMap(r => [12, 13, 14, 15].map(c => [c, r]));
 
 export const vertX = x => x - COLS / 2;
@@ -62,6 +64,22 @@ export const TOWERS = {
   },
 };
 export const TOWER_IDS = Object.keys(TOWERS);
+export const maxLevel = def => def.up.length + 1;
+
+// Labyrinthe : au niveau 1, les tours coûtent très peu et frappent faiblement, pour dessiner les premiers virages.
+// Le niveau 2 coûte la différence et rend toute leur puissance. Les archers servent de brique : une autre tour peut les remplacer.
+const light = (id, cost, dmg, more = {}) => { const t = TOWERS[id]; return { ...t, cost, up: [t.cost + t.up[0] - cost, ...t.up.slice(1)], dmg: [dmg, ...t.dmg.slice(1)], ...more }; };
+const LIGHT = {
+  ...TOWERS, archer: light('archer', 15, 3.5, { brick: true, up: [100, 130, 250], desc: 'Peu chère : idéale pour tracer les murs' }), canon: light('canon', 30, 9),
+  givre: light('givre', 25, 3, { slow: [.2, ...TOWERS.givre.slow.slice(1)] }), arcane: light('arcane', 45, 18), foudre: light('foudre', 50, 8),
+};
+
+// Modes de jeu. `defs` : les tours du mode ; vie des monstres : `hp` au début, `hpEnd` à la vague 20, `fly` pour les volants ; `gold` : or en plus au départ.
+export const MAPS = {
+  classique: { name: 'Classique', desc: 'Les monstres suivent un sentier, tes tours le dominent.', base: 0, hp: 1, hpEnd: 1, fly: 1, gold: 0, defs: TOWERS },
+  labyrinthe: { name: 'Labyrinthe', desc: 'Bâtis sur le chemin même pour l’allonger, sans jamais le boucher.', maze: true, base: FLOOR, hp: .65, hpEnd: 1.35, fly: .4, gold: 60, defs: LIGHT },
+};
+export const mapOf = id => MAPS[id] ? id : 'classique';
 
 export const ENEMIES = {
   gobelin:    { name: 'Gobelins', hp: 1, speed: 1.15, bounty: 5, lives: 1, size: 1, tag: '' },

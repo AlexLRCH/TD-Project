@@ -1,7 +1,7 @@
 // Affichage des tours, monstres et effets. Tout passe par des lots d'instances : très peu d'appels de dessin, important sur Quest.
 import * as THREE from 'three';
-import { TOWERS, TOWER_IDS, ENEMIES, MAX_LEVEL, FLOOR, TOWER_SCALE as TS, COLS, ROWS, cellKey } from './config.js';
-import { PATH, PATH_CELLS } from './game.js';
+import { TOWERS, TOWER_IDS, ENEMIES, maxLevel, FLOOR, TOWER_SCALE as TS, COLS, ROWS, cellKey } from './config.js';
+import { PATH, LAND } from './game.js';
 import { towerGeometry, enemyGeometry, propGeometries, headSpin } from './models.js';
 
 export function makeMaterial(opts = {}) {
@@ -25,8 +25,8 @@ export function makeMaterial(opts = {}) {
 }
 
 // Taches au sol : la transparence vient de iData.x.
-function decalMaterial() {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+function decalMaterial(Type = THREE.MeshLambertMaterial) {
+  const m = new Type({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   m.onBeforeCompile = s => {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 iData; varying float vA;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvA = iData.x;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vA;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vA;');
@@ -34,7 +34,8 @@ function decalMaterial() {
   return m;
 }
 // Hauteur du sol : fond de la tranchée sur le chemin, herbe ailleurs.
-const groundAt = (x, z) => { const c = Math.floor(x + COLS / 2), r = Math.floor(z + ROWS / 2); return c >= 0 && r >= 0 && c < COLS && r < ROWS && PATH_CELLS.has(cellKey(c, r)) ? FLOOR + .03 : .04; };
+let low = LAND.classique.low;
+const groundAt = (x, z) => { const c = Math.floor(x + COLS / 2), r = Math.floor(z + ROWS / 2); return c >= 0 && r >= 0 && c < COLS && r < ROWS && low.has(cellKey(c, r)) ? FLOOR + .03 : .04; };
 
 // Lot d'instances « immédiat » : begin(), draw() autant de fois que voulu, end().
 class Batch {
@@ -76,13 +77,13 @@ export class Renderer3D {
     const mat = makeMaterial(), ghost = makeMaterial({ transparent: true, opacity: .55, depthWrite: false });
     this.mat = mat; const b = this.b = new Batch(parent, true);
     this.geo = {};
-    for (const t of TOWER_IDS) for (let l = 1; l <= MAX_LEVEL; l++) {
+    for (const t of TOWER_IDS) for (let l = 1; l <= maxLevel(TOWERS[t]); l++) {
       const g = this.geo[t + l] = towerGeometry(t, l);
       b.define(t + l, g.base, mat); if (g.head) b.define(t + l + 'h', g.head, mat);
       if (l === 1) { b.define(t + 'g', g.base, ghost, { shadow: false, order: 3 }); if (g.head) b.define(t + 'gh', g.head, ghost, { shadow: false, order: 3 }); }
     }
     for (const e in ENEMIES) b.define(e, enemyGeometry(e), mat);
-    const pr = propGeometries(); for (const k in pr) if (k === 'splat') b.define(k, pr[k], decalMaterial(), { shadow: false, receive: true, order: 1 }); else b.define(k, pr[k], mat, { shadow: ['ball', 'bones', 'rubble'].includes(k) });
+    const pr = propGeometries(); for (const k in pr) if (k === 'step') b.define(k, pr[k], decalMaterial(THREE.MeshBasicMaterial), { shadow: false, order: 1 }); else if (k === 'splat') b.define(k, pr[k], decalMaterial(), { shadow: false, receive: true, order: 1 }); else b.define(k, pr[k], mat, { shadow: ['ball', 'bones', 'rubble'].includes(k) });
     const bar = new THREE.PlaneGeometry(1, 1).translate(.5, 0, 0);
     b.define('barB', bar, new THREE.MeshBasicMaterial({ color: 0x1c1418 }), { shadow: false, order: 4 });
     b.define('barF', bar, new THREE.MeshBasicMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), { shadow: false, order: 5 });
@@ -124,9 +125,10 @@ export class Renderer3D {
     this.marks.length = n;
   }
   event(type, d) {
+    const Y0 = d.def && !d.def.speed ? d.y : 0;      // pied de la tour concernée
     if (type === 'reset') { this.corpses.length = this.marks.length = this.parts.length = this.beams.length = 0; return; }
-    if (type === 'build' || type === 'upgrade') { this.burst('puff', 9, d.x, .1, d.z, 1.6, .55, .9, PAL.dust, 1); if (type === 'upgrade') this.burst('spark', 16, d.x, .5, d.z, 2.2, .8, 1.2, PAL.gold, 3); }
-    else if (type === 'sell') { this.burst('puff', 8, d.x, .3, d.z, 1.5, .5, 1, PAL.dust, 1); this.burst('spark', 10, d.x, .3, d.z, 2, .7, 1.1, PAL.gold, 6); }
+    if (type === 'build' || type === 'upgrade') { this.burst('puff', 9, d.x, Y0 + .1, d.z, 1.6, .55, .9, PAL.dust, 1); if (type === 'upgrade') this.burst('spark', 16, d.x, Y0 + .5, d.z, 2.2, .8, 1.2, PAL.gold, 3); }
+    else if (type === 'sell') { this.burst('puff', 8, d.x, Y0 + .3, d.z, 1.5, .5, 1, PAL.dust, 1); this.burst('spark', 10, d.x, Y0 + .3, d.z, 2, .7, 1.1, PAL.gold, 6); }
     else if (type === 'boom') { const y = FLOOR + .12; this.burst('spark', 10, d.x, y, d.z, 2.6 * d.r, .35, 1.7, PAL.fire, 3); this.burst('puff', 6, d.x, y, d.z, 1.3 * d.r, .55, 1.3, PAL.smoke, -.5); this.burst('shard', 5, d.x, y, d.z, 2.6, .5, 1, PAL.dust); }
     else if (type === 'frost') this.burst('spark', 9, d.x, d.y, d.z, 1.7 * d.r + .6, .45, 1.2, PAL.ice, 2);
     else if (type === 'kill') {
@@ -145,21 +147,32 @@ export class Renderer3D {
     }
   }
 
+  setMap(id) { low = LAND[id].low; }
+  // Flèches qui défilent le long du trajet des monstres.
+  trail(route, color, alpha) {
+    const GAP = .62; let left = this.t * .55 % GAP;
+    for (let i = 1; i < route.pts.length; i++) {
+      const [x, z] = route.pts[i - 1], dx = route.pts[i][0] - x, dz = route.pts[i][1] - z, l = Math.hypot(dx, dz); if (l < 1e-6) continue; const yaw = Math.atan2(dx, dz);
+      for (; left <= l; left += GAP) this.b.draw('step', place(x + dx * left / l, FLOOR + .045, z + dz * left / l, yaw), alpha, 0, 0, color);
+      left -= l;
+    }
+  }
+
   // ---- Une image ----
   // view : { eye: Vector3, placing, hover: {c,r,x,z,ok}, selected, showCells }
   frame(game, dt, view) {
     const b = this.b, sim = game.paused || game.phase !== 'play' ? 0 : dt * game.speed; this.t += dt; this.simT += sim; b.begin(); this.remains();
     for (const t of game.towers.values()) {
       const age = Math.min(1, (game.time - t.born) / .35), pop = age < 1 ? 1 + Math.sin(age * Math.PI) * .22 - (1 - age) * .3 : 1, key = t.type + t.level;
-      b.draw(key, place(t.x, .03, t.z, 0, TS, pop * TS, TS)); const d = t.def;
-      if (d.building) { if (t.type === 'forge' && Math.random() < sim * 3) this.part('puff', t.x + .24 * TS, .85 * TS, t.z - .18 * TS, .1, .5, 0, 1.2, .7, PAL.smoke, -.2); continue; }
+      const y0 = t.y + .03; b.draw(key, place(t.x, y0, t.z, 0, TS, pop * TS, TS)); const d = t.def;
+      if (d.building) { if (t.type === 'forge' && Math.random() < sim * 3) this.part('puff', t.x + .24 * TS, t.y + .85 * TS, t.z - .18 * TS, .1, .5, 0, 1.2, .7, PAL.smoke, -.2); continue; }
       const spin = headSpin(t.type), h = d.h[t.level - 1] * TS, k = t.recoil;
-      if (spin) b.draw(key + 'h', place(t.x, .03 + h * pop + Math.sin(this.t * 2 + t.id) * .03, t.z, this.t * spin, TS * (1 + k * .25)), 0, k * .35);
-      else b.draw(key + 'h', place(t.x - Math.sin(t.yaw) * k * .06, .03 + h * pop, t.z - Math.cos(t.yaw) * k * .06, t.yaw, TS));
-      if (t.buff && Math.random() < sim * 1.2) this.part('spark', t.x + (Math.random() - .5) * .6, .2, t.z + (Math.random() - .5) * .6, 0, .8, 0, .7, .8, PAL.fire, 0);
+      if (spin) b.draw(key + 'h', place(t.x, y0 + h * pop + Math.sin(this.t * 2 + t.id) * .03, t.z, this.t * spin, TS * (1 + k * .25)), 0, k * .35);
+      else b.draw(key + 'h', place(t.x - Math.sin(t.yaw) * k * .06, y0 + h * pop, t.z - Math.cos(t.yaw) * k * .06, t.yaw, TS));
+      if (t.buff && Math.random() < sim * 1.2) this.part('spark', t.x + (Math.random() - .5) * .6, t.y + .2, t.z + (Math.random() - .5) * .6, 0, .8, 0, .7, .8, PAL.fire, 0);
     }
     for (const e of game.enemies) {
-      const s = e.def.size, frozen = game.time < e.slowUntil, bob = e.def.fly ? Math.sin(e.phase * .6) * .06 : Math.abs(Math.sin(e.phase)) * .035;
+      const s = e.def.size * (e.def.boss && !e.def.fly && game.map.maze ? .78 : 1), frozen = game.time < e.slowUntil, bob = e.def.fly ? Math.sin(e.phase * .6) * .06 : Math.abs(Math.sin(e.phase)) * .035;
       b.draw(e.type, place(e.x, e.y + bob * s, e.z, Math.atan2(e.tx, e.tz), s * ES), e.def.fly ? e.phase * 1.3 + 3 : e.phase, e.flash * .1, frozen ? 1 : 0);
       if (e.hp < e.max || e.def.boss) this.bar(view.eye, e.x, e.y + (e.def.boss ? 1.3 : 1) * s, e.z, e.def.boss ? 1.3 : .56, e.def.boss ? .11 : .07, e.hp / e.max);
     }
@@ -181,18 +194,19 @@ export class Renderer3D {
     this.beams.length = n;
 
     // Aide au placement
-    const { hover: h, placing, selected: sel } = view, def = placing && TOWERS[placing];
-    if (view.cells) for (const [x, z] of view.cells) b.draw('cell', place(x, .042, z));
-    const ghost = def && h && !h.tower;
+    const base = game.map.base, { hover: h, placing, selected: sel } = view, def = placing && game.map.defs[placing];
+    if (view.cells) for (const [x, z] of view.cells) b.draw('cell', place(x, base + .042, z));
+    if (view.route) this.trail(view.route, view.better ? PAL.green : PAL.gold, placing ? .85 : .4);
+    const ghost = def && h && (!h.tower || h.swap);
     this.cursor.visible = !!h; let R = 0, rx = 0, rz = 0;
     if (h) {
-      this.cursor.position.set(h.x, .05, h.z); this.cursor.material.color.set(h.tower ? 0xffd25a : !def || h.ok ? 0xeaffd0 : 0xff4a3a);
-      if (ghost) { const c = h.ok ? null : PAL.red; b.draw(placing + 'g', place(h.x, .03, h.z, 0, TS), 0, 0, 0, c); if (!def.building) b.draw(placing + 'gh', place(h.x, .03 + def.h[0] * TS, h.z, 0, TS), 0, 0, 0, c); R = def.range ? def.range[0] : def.aura ? 1.5 : 0; rx = h.x; rz = h.z; }
+      this.cursor.position.set(h.x, base + .05, h.z); this.cursor.material.color.set(h.tower && !h.swap ? 0xffd25a : !def || h.ok ? 0xeaffd0 : 0xff4a3a);
+      if (ghost) { const c = h.ok ? null : PAL.red; b.draw(placing + 'g', place(h.x, base + .03, h.z, 0, TS), 0, 0, 0, c); if (!def.building) b.draw(placing + 'gh', place(h.x, base + .03 + def.h[0] * TS, h.z, 0, TS), 0, 0, 0, c); R = def.range ? def.range[0] : def.aura ? 1.5 : 0; rx = h.x; rz = h.z; }
     }
     const show = ghost ? null : sel || (h && h.tower);
     if (show) { R = show.def.range ? show.def.range[show.level - 1] : show.def.aura ? 1.5 : 0; rx = show.x; rz = show.z; }
     this.ring.visible = this.disc.visible = R > 0;
-    if (R) for (const m of [this.ring, this.disc]) { m.position.set(rx, .056, rz); m.scale.setScalar(R); m.material.color.set(ghost && !h.ok ? 0xff5a4a : 0xffe9a0); }
+    if (R) for (const m of [this.ring, this.disc]) { m.position.set(rx, base + .056, rz); m.scale.setScalar(R); m.material.color.set(ghost && !h.ok ? 0xff5a4a : 0xffe9a0); }
     b.end();
   }
   bar(eye, x, y, z, w, h, k) {
@@ -213,7 +227,7 @@ export function makeIcons(renderer, geo, size = 144) {
   scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a90, 2.2)); const s = new THREE.DirectionalLight(0xfff0d8, 2.6); s.position.set(-2, 4, 3); scene.add(s);
   const old = renderer.getSize(new THREE.Vector2()), pr = renderer.getPixelRatio(); renderer.setPixelRatio(1); renderer.setSize(size, size, false); renderer.setClearColor(0, 0);
   for (const t of TOWER_IDS) {
-    const h = TOWERS[t].h[1], g = new THREE.Group(); g.add(new THREE.Mesh(geo[t + 2].base, mat)); if (geo[t + 2].head) { const m = new THREE.Mesh(geo[t + 2].head, mat); m.position.y = h; m.rotation.y = .5; g.add(m); }
+    const l = Math.min(2, maxLevel(TOWERS[t])), h = TOWERS[t].h[l - 1], g = new THREE.Group(); g.add(new THREE.Mesh(geo[t + l].base, mat)); if (geo[t + l].head) { const m = new THREE.Mesh(geo[t + l].head, mat); m.position.y = h; m.rotation.y = .5; g.add(m); }
     scene.add(g); const top = h + (TOWERS[t].building ? .15 : .28), d = Math.max(1.2, top) * 2.7; cam.position.set(d * .42, top * .5 + d * .5, d * .76); cam.lookAt(0, top * .46, 0); renderer.render(scene, cam); scene.remove(g);
     const c = document.createElement('canvas'); c.width = c.height = size; c.getContext('2d').drawImage(renderer.domElement, 0, 0); out[t] = c;
   }

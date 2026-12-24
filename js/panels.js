@@ -1,12 +1,12 @@
 // Panneaux affichés dans le casque : dessinés sur un canvas 2D, posés sur un plan 3D, cliquables au rayon.
 import * as THREE from 'three';
-import { TOWERS, TOWER_IDS, DIFFICULTY, LAST_WAVE, MAX_LEVEL, INTEREST, INTEREST_TIME, waveInfo } from './config.js';
+import { TOWERS, TOWER_IDS, DIFFICULTY, LAST_WAVE, MAPS, maxLevel, INTEREST, INTEREST_TIME, waveInfo } from './config.js';
 
 export const UI = { wood: '#2b1912', wood2: '#3d261a', gold: '#e3ad48', ink: '#fbeccd', dim: '#cdb48f', btn: '#5f3d26', btnH: '#8a5c37', go: '#3d7a33', goH: '#54a045', bad: '#8d2f28', badH: '#b44339', sel: '#2a5aa8', selH: '#3a72cc', off: '#45332a' };
 const TITLE = 'Almendra, Georgia, serif', TEXT = '"Alegreya Sans", system-ui, sans-serif';
 
 export function statLines(game, t) {
-  const d = t.def, i = t.level - 1, up = t.level < MAX_LEVEL, f = v => String(+v.toFixed(v < 10 ? 1 : 0)).replace('.', ','), row = (label, a, b, u = '') => [label, f(a) + u, up && f(b) !== f(a) ? f(b) + u : null], out = [];
+  const d = t.def, i = t.level - 1, up = t.level < maxLevel(d), f = v => String(+v.toFixed(v < 10 ? 1 : 0)).replace('.', ','), row = (label, a, b, u = '') => [label, f(a) + u, up && f(b) !== f(a) ? f(b) + u : null], out = [];
   if (d.dmg) out.push(row(d.attack === 'ball' ? 'Dégâts de zone' : 'Dégâts', game.damageOf(t), up ? game.damageOf(t, t.level + 1) : 0));
   if (d.rate) out.push(row('Tirs par seconde', 1 / d.rate[i], up ? 1 / d.rate[i + 1] : 0));
   if (d.range) out.push(row('Portée (cases)', d.range[i], d.range[i + 1]));
@@ -19,7 +19,9 @@ export function statLines(game, t) {
 export const waveText = n => waveInfo(n).map(w => `${w.count} ${w.name.toLowerCase()}${w.boss && w.count > 1 ? 's' : ''}${w.tag ? ` (${w.tag})` : ''}`).join(', ');
 // Intérêts : la règle avant la première vague, puis ce que rapportera la prochaine échéance.
 export const justPaid = g => g.time - g.interestLast.at < 1.8 * g.speed;
-export const interestText = g => !g.wave ? `Intérêts : ${INTEREST * 100} % de ton or toutes les ${INTEREST_TIME} s` : justPaid(g) ? `Intérêts reçus : +${g.interestLast.gain} or` : `Intérêts : +${g.interestGain()} or dans ${Math.max(1, Math.ceil(g.interestIn))} s`;
+export const interestText = g => !g.wave ? `Intérêts : ${INTEREST * 100} % toutes les ${INTEREST_TIME} s` : justPaid(g) ? `Intérêts reçus : +${g.interestLast.gain} or` : `Intérêts : +${g.interestGain()} or dans ${Math.max(1, Math.ceil(g.interestIn))} s`;
+// Labyrinthe : longueur du trajet, et ce qu'elle deviendrait avec la construction visée.
+export const routeText = (g, peek) => { if (!g.map.maze || !g.route) return ''; const n = Math.round(g.route.len); if (peek && !peek.ok()) return 'Ici, le passage serait bouché'; const m = peek ? Math.round(peek.route.len) : n; return m === n ? `Trajet : ${n} cases` : `Trajet : ${n} → ${m} cases`; };
 export const inPlay = n => `${n} monstre${n > 1 ? 's' : ''} en jeu`;
 
 class Panel {
@@ -59,16 +61,17 @@ const INV = new THREE.Matrix4(), O = new THREE.Vector3(), V = new THREE.Vector3(
 // app : { game, ui, icons, opts, save }
 export function makePanels(app) {
   const { game, ui, icons } = app;
-  const palette = new Panel(.27, 1024, 944, () => [game.gold, interestText(game), game.lives, game.wave, game.countdown === null ? '' : Math.ceil(game.countdown), game.speed, ui.placing, game.canCallWave(), game.enemies.length, game.phase].join(), p => {
+  const palette = new Panel(.27, 1024, 944, () => [game.gold, game.mapId, interestText(game), routeText(game, app.peek), game.lives, game.wave, game.countdown === null ? '' : Math.ceil(game.countdown), game.speed, ui.placing, game.canCallWave(), game.enemies.length, game.phase].join(), p => {
     p.frame();
     p.coin(84, 82, 28); p.text(game.gold, 126, 84, 58, { w: 800, c: '#ffd968' }); p.heart(414, 80, 27); p.text(game.lives, 456, 84, 58, { w: 800, c: game.lives <= 5 ? '#ff7a66' : UI.ink });
     p.text(`Vague ${game.wave}${game.endless ? '' : ' / ' + LAST_WAVE}`, 980, 84, 46, { w: 700, a: 'right' });
-    const paid = justPaid(game); p.box(40, 130, 944, 52, 14, paid ? '#6b4a12' : UI.wood2); if (game.wave && !paid) p.box(40, 130, Math.max(28, 944 * (1 - Math.ceil(game.interestIn) / INTEREST_TIME)), 52, 14, '#5a3f1c');
-    p.text(interestText(game), 512, 157, 36, { a: 'center', w: paid ? 800 : 500, c: paid ? '#ffd968' : UI.ink, max: 900 });
+    const paid = justPaid(game), maze = game.map.maze, W = maze ? 466 : 944; p.box(40, 130, W, 52, 14, paid ? '#6b4a12' : UI.wood2); if (game.wave && !paid) p.box(40, 130, Math.max(28, W * (1 - Math.ceil(game.interestIn) / INTEREST_TIME)), 52, 14, '#5a3f1c');
+    p.text(interestText(game), 40 + W / 2, 157, 36, { a: 'center', w: paid ? 800 : 500, c: paid ? '#ffd968' : UI.ink, max: W - 24 });
+    if (maze) { const bad = app.peek && !app.peek.ok(); p.box(518, 130, 466, 52, 14, bad ? '#6e2620' : UI.wood2); p.text(routeText(game, app.peek), 751, 157, 36, { a: 'center', w: 500, max: 442 }); }
     TOWER_IDS.forEach((t, i) => {
-      const x = 40 + (i % 4) * 238, y = 198 + (i / 4 | 0) * 262, sel = ui.placing === t, poor = game.gold < TOWERS[t].cost;
+      const x = 40 + (i % 4) * 238, y = 198 + (i / 4 | 0) * 262, sel = ui.placing === t, cost = game.map.defs[t].cost, poor = game.gold < cost;
       p.button('pick:' + t, x, y, 226, 250, '', { kind: sel ? 'sel' : 'btn' }); p.g.globalAlpha = poor ? .45 : 1; p.g.drawImage(icons[t], x + 38, y + 4, 150, 150); p.g.globalAlpha = 1;
-      p.text(TOWERS[t].short, x + 113, y + 172, 40, { a: 'center', w: 700 }); p.coin(x + 74, y + 217, 16); p.text(TOWERS[t].cost, x + 100, y + 219, 40, { w: 800, c: poor ? '#ff8c78' : '#ffd968' });
+      p.text(TOWERS[t].short, x + 113, y + 172, 40, { a: 'center', w: 700 }); p.coin(x + 74, y + 217, 16); p.text(cost, x + 100, y + 219, 40, { w: 800, c: poor ? '#ff8c78' : '#ffd968' });
     });
     p.button('pick:none', 40 + 3 * 238, 198 + 262, 226, 250, 'Pointer', { kind: ui.placing ? 'btn' : 'sel', size: 42, sub: 'améliorer, vendre' });
     const n = game.wave + 1, can = game.canCallWave(), txt = game.phase !== 'play' ? '' : can ? waveText(n) : game.wave >= LAST_WAVE && !game.endless ? 'Dernière vague !' : 'Les monstres arrivent…';
@@ -76,25 +79,25 @@ export function makePanels(app) {
     p.button('speed', 688, 734, 140, 164, '×' + game.speed, { size: 60, sub: 'vitesse' }); p.button('pause', 844, 734, 140, 164, 'II', { size: 54, sub: 'pause' });
   });
 
-  const tower = new Panel(.3, 900, 720, () => { const t = ui.selected; return t ? [t.id, t.level, t.buff, game.gold >= (game.upgradeCost(t) ?? 0), t.kills].join() : ''; }, p => {
+  const tower = new Panel(.3, 900, 720, () => { const t = ui.selected; return t ? [t.id, t.level, t.buff, game.canSell(), game.gold >= (game.upgradeCost(t) ?? 0), t.kills].join() : ''; }, p => {
     const t = ui.selected; if (!t) return; p.frame(); p.g.drawImage(icons[t.type], 36, 30, 150, 150);
-    p.text(t.def.name, 200, 84, 58, { font: TITLE, w: 700, c: '#ffdf94', max: 560 }); p.text(`Niveau ${t.level} sur ${MAX_LEVEL}${t.def.dmg ? `, ${t.kills} monstre${t.kills > 1 ? 's' : ''} abattu${t.kills > 1 ? 's' : ''}` : ''}`, 200, 142, 36, { c: UI.dim });
+    p.text(t.def.name, 200, 84, 58, { font: TITLE, w: 700, c: '#ffdf94', max: 560 }); p.text(`Niveau ${t.level} sur ${maxLevel(t.def)}${t.def.dmg ? `, ${t.kills} monstre${t.kills > 1 ? 's' : ''} abattu${t.kills > 1 ? 's' : ''}` : ''}`, 200, 142, 36, { c: UI.dim });
     p.button('close', 776, 44, 84, 84, '×', { size: 60 }); let y = 222;
     for (const [l, a, b] of statLines(game, t)) { p.text(l, 56, y, 42, { c: UI.dim }); const w = p.text(a, 480, y, 44, { w: 800 }); if (b) { p.text('→', 498 + w, y, 40, { c: UI.dim }); p.text(b, 548 + w, y, 44, { w: 800, c: '#9be27a' }); } y += 58; }
     if (t.buff) p.text(`Forge voisine : +${Math.round(t.buff * 100)} % de dégâts`, 56, y, 38, { c: '#ffb066' }); else if (!t.def.dmg) p.text(t.def.desc, 56, y, 38, { c: UI.dim, max: 780 });
-    const c = game.upgradeCost(t); p.button('upgrade', 40, 552, 500, 124, c === null ? 'Niveau maximum' : `Améliorer : ${c} or`, { kind: 'go', off: c === null || game.gold < c, size: 46 }); p.button('sell', 560, 552, 300, 124, `Vendre : +${game.sellValue(t)}`, { kind: 'bad', size: 42 });
+    const c = game.upgradeCost(t); p.button('upgrade', 40, 552, 500, 124, c === null ? 'Niveau maximum' : `Améliorer : ${c} or`, { kind: 'go', off: c === null || game.gold < c, size: 46 }); p.button('sell', 560, 552, 300, 124, `Vendre : +${game.sellValue(t)}`, { kind: 'bad', size: 42, off: !game.canSell() });
   });
 
-  const menu = new Panel(.92, 1240, 1000, () => [ui.menu, app.opts.difficulty, app.opts.hand, app.opts.sound, app.save?.wave, app.save?.gold].join(), p => {
+  const menu = new Panel(.92, 1240, 1092, () => [ui.menu, app.opts.difficulty, app.opts.map, app.opts.hand, app.opts.sound, app.save?.wave, app.save?.gold].join(), p => {
     p.frame(); const m = 620, big = (id, y, l, k = 'btn', o = {}) => p.button(id, 320, y, 600, 104, l, { kind: k, size: 48, ...o });
     if (ui.menu === 'title') {
-      p.text('Brumeval', m, 130, 150, { a: 'center', font: TITLE, w: 700, c: '#ffdf94' }); p.text('Défends le château contre 20 vagues de monstres.', m, 226, 44, { a: 'center', c: UI.dim });
-      Object.entries(DIFFICULTY).forEach(([k, d], i) => p.button('diff:' + k, 170 + i * 304, 278, 290, 92, d.name, { kind: app.opts.difficulty === k ? 'sel' : 'btn', size: 44 }));
-      p.button('new', app.save ? 170 : 320, 392, app.save ? 442 : 600, 112, 'Nouvelle partie', { kind: 'go', size: 50 }); if (app.save) p.button('load', 628, 392, 442, 112, 'Reprendre', { kind: 'go', size: 50, sub: `vague ${app.save.wave}, ${app.save.gold} or` });
+      p.text('Brumeval', m, 114, 138, { a: 'center', font: TITLE, w: 700, c: '#ffdf94' }); Object.entries(MAPS).forEach(([k, d], i) => p.button('map:' + k, 170 + i * 458, 198, 442, 92, d.name, { kind: app.opts.map === k ? 'sel' : 'btn', size: 46 })); p.text(MAPS[app.opts.map].desc, m, 328, 38, { a: 'center', c: UI.dim, max: 1080 });
+      Object.entries(DIFFICULTY).forEach(([k, d], i) => p.button('diff:' + k, 170 + i * 304, 366, 290, 92, d.name, { kind: app.opts.difficulty === k ? 'sel' : 'btn', size: 44 }));
+      p.button('new', app.save ? 170 : 320, 480, app.save ? 442 : 600, 112, 'Nouvelle partie', { kind: 'go', size: 50 }); if (app.save) p.button('load', 628, 480, 442, 112, 'Reprendre', { kind: 'go', size: 50, sub: `vague ${app.save.wave}, ${app.save.gold} or` });
       const R = app.opts.hand === 'right', a = R ? 'droite' : 'gauche', o = R ? 'gauche' : 'droite', b = R ? 'A' : 'X', c = R ? 'B' : 'Y', d = R ? 'X' : 'A', e = R ? 'Y' : 'B';
-      [[`Gâchette (${a})`, 'construire ou choisir une tour'], [`${b} et ${c}`, `améliorer la tour visée, annuler`], [`Stick (${a})`, '← → changer de tour, ↑ ↓ zoomer'], ['Poignées', 'saisir la carte ; à deux mains, zoomer et tourner'], [`${d} et ${e} (${o})`, 'lancer la vague, changer la vitesse'], [`Stick (${o})`, '← → tourner la carte, ↑ ↓ l’incliner']]
-        .forEach(([k, v], i) => { p.text(k, 420, 556 + i * 50, 38, { a: 'right', w: 700, c: '#ffd968' }); p.text(v, 446, 556 + i * 50, 38, { max: 740 }); });
-      p.button('hand', 170, 868, 442, 84, `Main qui vise : ${a}`, { size: 36 }); p.button('sound', 628, 868, 442, 84, `Son : ${app.opts.sound ? 'activé' : 'coupé'}`, { size: 36 });
+      [[`Gâchette (${a})`, app.opts.map === 'labyrinthe' ? 'construire ; maintenue, tracer un mur d’archers' : 'construire ou choisir une tour'], [`${b} et ${c}`, `améliorer la tour visée, annuler`], [`Stick (${a})`, '← → changer de tour, ↑ ↓ zoomer'], ['Poignées', 'saisir la carte ; à deux mains, zoomer et tourner'], [`${d} et ${e} (${o})`, 'lancer la vague, changer la vitesse'], [`Stick (${o})`, '← → tourner la carte, ↑ ↓ l’incliner']]
+        .forEach(([k, v], i) => { p.text(k, 420, 646 + i * 50, 38, { a: 'right', w: 700, c: '#ffd968' }); p.text(v, 446, 646 + i * 50, 38, { max: 740 }); });
+      p.button('hand', 170, 958, 442, 84, `Main qui vise : ${a}`, { size: 36 }); p.button('sound', 628, 958, 442, 84, `Son : ${app.opts.sound ? 'activé' : 'coupé'}`, { size: 36 });
     } else if (ui.menu === 'pause') {
       p.text('Pause', m, 130, 120, { a: 'center', font: TITLE, w: 700, c: '#ffdf94' });
       big('resume', 230, 'Reprendre', 'go'); big('recenter', 352, 'Replacer la carte devant moi'); big('hand', 474, `Main qui vise : ${app.opts.hand === 'right' ? 'droite' : 'gauche'}`); big('sound', 596, `Son : ${app.opts.sound ? 'activé' : 'coupé'}`); big('quit', 718, 'Abandonner la partie', 'bad'); big('exitvr', 840, 'Quitter la VR');

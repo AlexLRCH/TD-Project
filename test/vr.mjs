@@ -1,4 +1,4 @@
-// Joue dans un Quest 3 simulé (IWER) : node test/vr.mjs <dossier> [vr|ar|gaucher]
+// Joue dans un Quest 3 simulé (IWER) : node test/vr.mjs <dossier> [vr|ar|gaucher|labyrinthe]
 import fs from 'fs'; import { serve, launch, root } from './screen.mjs';
 const out = process.argv[2] || '.', mode = process.argv[3] || 'vr', s = await serve(), b = await launch(), p = await b.newPage({ viewport: { width: 1100, height: 900 } }), errs = []; let ok = 0, ko = 0;
 const check = (n, v, x = '') => { v ? ok++ : ko++; console.log(v ? 'ok ' : 'KO ', n, x); };
@@ -22,7 +22,17 @@ check('bouton VR visible', await p.isVisible('#vrBtn')); await p.click(mode === 
 check('session ouverte', await st(() => brumeval.renderer.xr.isPresenting)); await shot('1-menu');
 if (mode === 'gaucher') { await click('hand'); hand = 'left'; check('main gauche', await st(() => brumeval.opts.hand === 'left')); await wait(200); }
 await click('diff:facile'); check('difficulté', await st(() => brumeval.opts.difficulty === 'facile'));
+if (mode === 'labyrinthe') { await click('map:labyrinthe'); check('choix du mode', await st(() => brumeval.opts.map === 'labyrinthe' && brumeval.ui.menu === 'title')); await wait(400); await shot('1-menu'); }
 await click('new'); check('partie lancée', await st(() => brumeval.ui.menu === null && brumeval.game.phase === 'play'));
+if (mode === 'labyrinthe') {
+  const over = async (c, r) => { await p.evaluate(([h, c, r]) => aim(h, [c - 7.5, -.87, r - 5.5]), [hand, c, r]); await wait(110); };
+  await over(1, 8); await st(() => dev.controllers.right.updateButtonValue('trigger', 1)); await wait(140); for (let c = 2; c <= 9; c++) await over(c, 8); await st(() => dev.controllers.right.updateButtonValue('trigger', 0)); await wait(140);
+  check('mur tracé gâchette maintenue', await st(() => brumeval.game.towers.size === 9), await st(() => [...brumeval.game.towers.values()].map(t => t.c + ',' + t.r).join(' '))); await over(12, 8); check('gâchette relâchée', await st(() => brumeval.game.towers.size === 9)); await over(10, 8); await wait(300); await shot('2-trace');
+  await click('pick:canon'); await over(8, 8); await wait(150); await press('right', 'trigger'); check('le canon remplace un archer', await st(() => brumeval.game.towerAt(8, 8).type === 'canon'));
+  await st(() => { const g = brumeval.game; g.gold = 9e3; for (let c = 10; c <= 13; c++) g.build('archer', c, 8); }); await click('pick:archer'); await st(() => { dev.controllers.right.position.x = 1; }); await wait(100); await over(14, 8); await press('right', 'trigger'); check('blocage refusé', await st(() => !brumeval.game.towerAt(14, 8) && brumeval.ui.toast?.text.includes('ouvert'))); await wait(200); await shot('3-bouche'); await st(() => { dev.controllers.right.position.x = .22; });
+  await st(() => { const g = brumeval.game; for (let c = 14; c >= 2; c--) g.build(['archer', 'archer', 'givre', 'archer', 'foudre', 'arcane'][c % 6], c, 6); for (const t of g.towers.values()) if (t.c % 3 === 0) g.upgrade(t); g.lives = 99; }); await press('left', 'x-button'); await wait(6500); check('les monstres suivent le labyrinthe', await st(() => brumeval.game.enemies.length > 0 && brumeval.game.enemies.every(e => e.path.length > 3))); await shot('4-vague');
+  console.log(`${mode} : ${ok} réussis, ${ko} échoués`, errs.length ? '\nERREURS ' + [...new Set(errs)].slice(0, 5).join('\n') : ', aucune erreur'); await b.close(); s.close(); process.exit(ko || errs.length ? 1 : 0);
+}
 await cellClick(4, 3); check('tour posée à la case visée', await st(() => !!brumeval.game.towerAt(4, 3)));
 await cellClick(5, 5); check('refus sur le chemin', await st(() => !brumeval.game.towerAt(5, 5)));
 await click('pick:givre'); check('choix sur la tablette', await st(() => brumeval.ui.placing === 'givre')); await cellClick(3, 4); check('givre posé', await st(() => brumeval.game.towerAt(3, 4)?.type === 'givre'));

@@ -228,6 +228,8 @@ export function enemyGeometry(type) { const b = new Builder(); ENEMY_MODELS[type
 export function propGeometries() {
   const w = 0xffffff, mk = f => { const b = new Builder(); f(b); return b.build(); };
   return {
+    // Flèche posée au sol, pointe vers +z : montre le trajet des monstres.
+    step: mk(b => b.add(new THREE.ShapeGeometry(new THREE.Shape([[0, .15], [.17, -.07], [.17, -.15], [0, .03], [-.17, -.15], [-.17, -.07]].map(p => new THREE.Vector2(...p)))), w, 0, 0, 0, { rx: -Math.PI / 2, ry: Math.PI, glow: 1 })),
     arrow: mk(b => b.add(box(.02, .02, .26), C.bone).add(cone(.03, .08, 4), C.ironL, 0, 0, .16, { rx: Math.PI / 2 }).add(box(.06, .01, .06), C.red, 0, 0, -.12)),
     ball: mk(b => b.add(ico(.085, 1), C.iron)),
     frost: mk(b => b.add(oct(.07), C.ice, 0, 0, 0, { s: [1, 1, 2], glow: 1 })),
