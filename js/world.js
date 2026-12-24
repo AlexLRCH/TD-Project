@@ -145,10 +145,35 @@ function land(id) {
   if (maze) { pit(b); sanctuary(b); } else { castle(b); portal(b); } return b.build();
 }
 
+const makeSwirl = () => new THREE.Mesh(new THREE.CircleGeometry(.82, 28), new THREE.ShaderMaterial({
+    transparent: true, side: THREE.DoubleSide, uniforms: { t: { value: 0 } },
+    vertexShader: 'varying vec2 p;void main(){p=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader: `varying vec2 p;uniform float t;void main(){float r=length(p),a=atan(p.y,p.x);float s=.5+.5*sin(a*3.+r*9.-t*3.5);float s2=.5+.5*sin(a*2.-r*13.+t*2.2);
+      vec3 c=mix(vec3(.10,.02,.26),vec3(.62,.24,1.),s*.75);c=mix(c,vec3(1.,.72,1.),pow(s2*s,3.)*.8);gl_FragColor=vec4(c,smoothstep(1.,.86,r));\n#include <colorspace_fragment>\n}`,
+  }));
+const flatSwirl = m => { m.position.set(SPAWN[0], FLOOR + .035, SPAWN[1]); m.rotation.set(-Math.PI / 2, 0, 0); return m; };
+// Zone à défendre : une nappe de lumière bleue sur toute la largeur, qui rougit là où un monstre passe.
+const makeZone = () => {
+  const zone = new THREE.Mesh(new THREE.PlaneGeometry(ZR - ZL, ZF - ZB).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, uniforms: { t: { value: 0 }, hit: { value: 0 }, hx: { value: 0 } },
+    vertexShader: 'varying vec2 p;void main(){p=vec2(position.x,uv.y);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader: `varying vec2 p;uniform float t,hit,hx;void main(){float y=p.y*2.;float wave=pow(.5+.5*sin(y*6.-t*2.2),6.);float line=smoothstep(.14,.06,y),glow=exp(-y*1.7);vec2 q=vec2(abs(fract(p.x+.5)-.5),y-.62);float dots=smoothstep(.07,.04,abs(q.x*1.1+q.y))*step(q.x,.3);
+      vec3 c=mix(vec3(.07,.30,.85),vec3(.30,.80,1.),max(wave*.55,glow));c=mix(c,vec3(.88,.98,1.),max(line,dots*.75));float a=.34+.16*wave+.38*glow+line*.4+dots*.35;
+      float k=hit*smoothstep(3.2+hit*1.5,.2,abs(p.x-hx));c=mix(c,vec3(1.,.16,.08),k);a=mix(a,.95,k*.8);gl_FragColor=vec4(c,min(a,1.));\n#include <colorspace_fragment>\n}`,
+  }));
+  zone.position.set((ZL + ZR) / 2, FLOOR + .03, (ZF + ZB) / 2); zone.renderOrder = 1; return zone;
+};
+export const RIVAL = { at: [14.9, .4, -.6], scale: .4, tilt: .16, yaw: -.24 };
+
 export function makeWorld(material) {
   const group = new THREE.Group(), lands = {};
   // Chaque relief est construit à la première utilisation, puis gardé.
-  const show = id => { if (!lands[id]) { const m = lands[id] = new THREE.Mesh(land(id), material); m.receiveShadow = m.castShadow = true; group.add(m); } for (const k in lands) lands[k].visible = k === id; const maze = id === 'labyrinthe'; zone.visible = maze; if (maze) { swirl.position.set(SPAWN[0], FLOOR + .035, SPAWN[1]); swirl.rotation.set(-Math.PI / 2, 0, 0); } else { swirl.position.set(PX, PY, PZ); swirl.rotation.set(0, Math.PI / 2, 0); } };
+  const build = key => { if (!lands[key]) { const m = lands[key] = new THREE.Mesh(land(key), material); m.receiveShadow = m.castShadow = true; group.add(m); } return lands[key]; };
+  const show = id => {
+    const { maze, duel } = MAPS[id], m = build(maze ? 'labyrinthe' : 'classique'); for (const k in lands) lands[k].visible = lands[k] === m;
+    zone.visible = !!maze; rival.visible = !!duel; islets.visible = !duel; if (duel && !rival.userData.land) rival.add(rival.userData.land = new THREE.Mesh(m.geometry, material));
+    if (maze) flatSwirl(swirl); else { swirl.position.set(PX, PY, PZ); swirl.rotation.set(0, Math.PI / 2, 0); }
+  };
 
   // Petits îlots et nuages autour.
   const f = new Builder();
@@ -158,24 +183,17 @@ export function makeWorld(material) {
   }
   const islets = new THREE.Mesh(f.build(), material); group.add(islets);
 
-  const swirl = new THREE.Mesh(new THREE.CircleGeometry(.82, 28), new THREE.ShaderMaterial({
-    transparent: true, side: THREE.DoubleSide, uniforms: { t: { value: 0 } },
-    vertexShader: 'varying vec2 p;void main(){p=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader: `varying vec2 p;uniform float t;void main(){float r=length(p),a=atan(p.y,p.x);float s=.5+.5*sin(a*3.+r*9.-t*3.5);float s2=.5+.5*sin(a*2.-r*13.+t*2.2);
-      vec3 c=mix(vec3(.10,.02,.26),vec3(.62,.24,1.),s*.75);c=mix(c,vec3(1.,.72,1.),pow(s2*s,3.)*.8);gl_FragColor=vec4(c,smoothstep(1.,.86,r));\n#include <colorspace_fragment>\n}`,
-  }));
+  const swirl = makeSwirl();
   group.add(swirl);
-  // Zone à défendre : une nappe de lumière bleue sur toute la largeur, qui rougit là où un monstre passe.
-  const zone = new THREE.Mesh(new THREE.PlaneGeometry(ZR - ZL, ZF - ZB).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, uniforms: { t: { value: 0 }, hit: { value: 0 }, hx: { value: 0 } },
-    vertexShader: 'varying vec2 p;void main(){p=vec2(position.x,uv.y);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader: `varying vec2 p;uniform float t,hit,hx;void main(){float y=p.y*2.;float wave=pow(.5+.5*sin(y*6.-t*2.2),6.);float line=smoothstep(.14,.06,y),glow=exp(-y*1.7);vec2 q=vec2(abs(fract(p.x+.5)-.5),y-.62);float dots=smoothstep(.07,.04,abs(q.x*1.1+q.y))*step(q.x,.3);
-      vec3 c=mix(vec3(.07,.30,.85),vec3(.30,.80,1.),max(wave*.55,glow));c=mix(c,vec3(.88,.98,1.),max(line,dots*.75));float a=.34+.16*wave+.38*glow+line*.4+dots*.35;
-      float k=hit*smoothstep(3.2+hit*1.5,.2,abs(p.x-hx));c=mix(c,vec3(1.,.16,.08),k);a=mix(a,.95,k*.8);gl_FragColor=vec4(c,min(a,1.));\n#include <colorspace_fragment>\n}`,
-  }));
-  zone.position.set((ZL + ZR) / 2, FLOOR + .03, (ZF + ZB) / 2); zone.renderOrder = 1; zone.visible = false; group.add(zone);
-  const Z = zone.material.uniforms; let last = 0;
-  return { group, show, breach(x) { Z.hit.value = 1; Z.hx.value = x; }, update(t) { Z.t.value = t; Z.hit.value = Math.max(0, Z.hit.value - Math.min(.1, t - last) * .8); last = t; swirl.material.uniforms.t.value = t; islets.position.y = Math.sin(t * .4) * .15; } };
+  const zone = makeZone();
+  zone.visible = false; group.add(zone);
+  // Duel : l'île de l'adversaire, en miniature, à droite et un peu plus loin.
+  const rival = new THREE.Group(), swirl2 = flatSwirl(makeSwirl()), zone2 = makeZone(); rival.add(swirl2, zone2); rival.position.set(...RIVAL.at); rival.scale.setScalar(RIVAL.scale); rival.rotation.set(RIVAL.tilt, RIVAL.yaw, 0, 'YXZ'); rival.visible = false; group.add(rival);
+  let last = 0; const zones = [zone, zone2].map(z => z.material.uniforms), swirls = [swirl, swirl2].map(w => w.material.uniforms);
+  return {
+    group, rival, show, breach(x, foe) { const Z = zones[foe ? 1 : 0]; Z.hit.value = 1; Z.hx.value = x; },
+    update(t) { for (const Z of zones) { Z.t.value = t; Z.hit.value = Math.max(0, Z.hit.value - Math.min(.1, t - last) * .8); } last = t; for (const w of swirls) w.t.value = t; islets.position.y = Math.sin(t * .4) * .15; },
+  };
 }
 
 // Le ciel reste fixe par rapport au joueur même quand il déplace la carte : c'est ce qui évite le mal de mer.

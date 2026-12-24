@@ -3,6 +3,7 @@ import {
   COLS, ROWS, TOP, WAYPOINTS, DECOR, RESERVED, FLOOR, LANE, TOWER_SCALE, cellX, cellZ, vertX, vertZ, cellKey, cellAt, TOWERS, ENEMIES, DIFFICULTY,
   waveGroups, waveHp, waveBonus, bountyScale, LAST_WAVE, BREAK_TIME, SELL_RATIO, INTEREST, INTEREST_TIME, MAPS, mapOf, maxLevel,
 } from './config.js';
+import { Duel } from './duel.js';
 import { makeField, trace, length, advance, keyAt, ARENA_CELLS, HALL, ZONE, SPAWN, GOAL_Z } from './maze.js';
 
 // ---- Chemin lissé, échantillonné à pas constant ----
@@ -56,6 +57,7 @@ export const LAND = {
   classique: { low: PATH_CELLS, build: new Set(grid.filter(k => cellAt(k)[1] >= 0 && !PATH_CELLS.has(k) && !BLOCKED.has(k))) },
   labyrinthe: { low: ARENA_CELLS, build: new Set(grid.filter(k => ARENA_CELLS.has(k) && !HALL.has(k) && !ZONE.has(k))) },
 };
+LAND.duel = LAND.labyrinthe;
 
 // Une sauvegarde faite sur l'ancienne carte garde son avancée ; les tours, qui n'ont plus leur place, sont remboursées.
 export function migrate(s) {
@@ -78,6 +80,7 @@ export class Game {
       countdown: null, queue: [], pendingWaves: [], enemies: [], shots: [], towers: new Map(), time: 0, speed: 1, paused: false,
       kills: 0, nextId: 1, interestIn: INTEREST_TIME, interestTotal: 0, interestLast: { gain: 0, at: -99 },
     });
+    this.duel = map.duel && !this.guest ? new Duel(this) : null;
     this.reroute(); this.emit('reset', {});
   }
 
@@ -92,11 +95,13 @@ export class Game {
   priceAt(type, c, r) { return this.map.defs[type].cost - (this.replaces(type, c, r) ? this.towerAt(c, r).def.cost : 0); }
   // Raison pour laquelle on ne peut pas construire ici, ou null.
   refusal(type, c, r) {
+    if (!this.map.defs[type]) return 'type';
     const swap = this.replaces(type, c, r);
     if (!swap && !this.isFree(c, r)) return 'cell';
     if (this.map.maze && !swap) { const p = this.preview(c, r); if (p.busy()) return 'monster'; if (!p.ok()) return 'block'; }
     return this.gold < this.priceAt(type, c, r) ? 'gold' : null;
   }
+  keyOf(t) { return cellKey(t.c, t.r); }
   towerAt(c, r) { return this.inGrid(c, r) ? this.towers.get(cellKey(c, r)) : undefined; }
 
   addTower(type, c, r, level = 1) {
@@ -124,7 +129,7 @@ export class Game {
   }
   sellValue(t) { return Math.floor(t.spent * SELL_RATIO); }
   // Labyrinthe : pas de vente pendant une vague, sinon on ferait tourner les monstres en rond en ouvrant et fermant des passages.
-  canSell() { return this.phase === 'play' && !(this.map.maze && this.pendingWaves.length); }
+  canSell() { return this.phase === 'play' && !(this.map.maze && (this.pendingWaves.length || this.enemies.length || this.queue.length)); }
   sell(t) {
     if (!this.canSell()) { this.emit('deny', { why: 'sell' }); return false; }
     if (!this.towers.delete(cellKey(t.c, t.r))) return false;
@@ -161,7 +166,7 @@ export class Game {
   damageOf(t, level = t.level) { return t.def.dmg[level - 1] * (1 + t.buff); }
 
   // ---- Vagues ----
-  canCallWave() { return this.phase === 'play' && !this.queue.length && (this.endless || this.wave < LAST_WAVE); }
+  canCallWave() { return this.phase === 'play' && !this.map.duel && !this.queue.length && (this.endless || this.wave < LAST_WAVE); }
   callWave() {
     if (!this.canCallWave()) return false;
     if (this.countdown > 1) { const b = Math.floor(this.countdown); this.gold += b; this.emit('early', { bonus: b }); }
@@ -175,11 +180,11 @@ export class Game {
   }
   // Certains modes commencent plus doucement et finissent plus fort.
   toughness(wave) { const { hp, hpEnd } = this.map; return hp + (hpEnd - hp) * Math.min(1, Math.max(0, wave - 4) / (LAST_WAVE - 4)); }
-  spawn({ type, wave }) {
-    const def = ENEMIES[type], hp = waveHp(wave) * def.hp * DIFFICULTY[this.difficulty].hp * (def.fly ? this.map.fly : this.toughness(wave));
+  spawn({ type, wave, hp: fixed, bounty }) {
+    const def = ENEMIES[type], hp = fixed ?? waveHp(wave) * def.hp * DIFFICULTY[this.difficulty].hp * (def.fly ? this.map.fly : this.toughness(wave));
     const e = {
       id: this.nextId++, type, def, hp, max: hp, d: 0, lane: def.boss ? 0 : (Math.random() - .5) * LANE, x: 0, z: 0, tx: 1, tz: 0,
-      slow: 0, slowUntil: 0, flash: 0, healT: Math.random() * 2, dead: false, bounty: Math.max(1, Math.round(def.bounty * bountyScale(wave))),
+      slow: 0, slowUntil: 0, flash: 0, healT: Math.random() * 2, dead: false, bounty: bounty ?? Math.max(1, Math.round(def.bounty * bountyScale(wave))),
       y: FLOOR + (def.fly || 0), phase: Math.random() * 6,
     };
     if (this.map.maze) { Object.assign(e, { ox: def.boss ? 0 : (Math.random() - .5) * .34, oz: def.boss ? 0 : (Math.random() - .5) * .34 }); if (def.fly) e.y += .45; this.emerge(e); } else pathAt(0, e.lane, e);
@@ -231,6 +236,7 @@ export class Game {
     if (this.pendingWaves.length && !this.queue.length && !this.enemies.length) this.clearWaves();
     if (this.phase === 'play' && this.wave) this.tickInterest(dt);
     if (this.countdown !== null && (this.countdown -= dt) <= 0) this.callWave();
+    if (this.duel && this.phase === 'play') this.duel.tick(dt);
   }
   // Intérêts : rien avant la première vague, sinon il suffirait d'attendre pour s'enrichir.
   interestGain() { return Math.floor(this.gold * INTEREST); }

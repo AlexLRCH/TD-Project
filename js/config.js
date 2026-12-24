@@ -77,10 +77,13 @@ const LIGHT = {
   givre: light('givre', 25, 3, { slow: [.2, ...TOWERS.givre.slow.slice(1)] }), arcane: light('arcane', 45, 18), foudre: light('foudre', 50, 8),
 };
 
+const { mine: _, ...ARMY } = LIGHT;      // duel : pas de mine, le revenu vient des envois
+
 // Modes de jeu. `v` : version de la carte, pour les sauvegardes ; `top` : première rangée ; `defs` : les tours du mode ; vie des monstres : `hp` au début, `hpEnd` à la vague 20, `fly` pour les volants ; `gold` : or en plus au départ.
 export const MAPS = {
   classique: { name: 'Classique', desc: 'Les monstres suivent un sentier, tes tours le dominent.', v: 2, top: 0, base: 0, hp: 1, hpEnd: 1, fly: 1, gold: 0, defs: TOWERS },
   labyrinthe: { name: 'Labyrinthe', desc: 'Bâtis sur le chemin même pour l’allonger, sans jamais le boucher.', maze: true, v: 3, top: TOP, base: FLOOR, hp: .55, hpEnd: 1.25, fly: .36, gold: 60, defs: LIGHT },
+  duel: { name: 'Duel', desc: 'Envoie des monstres chez l’adversaire : chacun augmente ton revenu.', maze: true, duel: true, v: 1, top: TOP, base: FLOOR, hp: 1, hpEnd: 1, fly: 1, gold: 60, defs: ARMY },
 };
 export const mapOf = id => MAPS[id] ? id : 'classique';
 
@@ -136,6 +139,22 @@ export function waveInfo(n) {
     return { type, count, name: e.name, tag: e.tag, boss: !!e.boss };
   });
 }
+
+// Duel. Toutes les `every` secondes, chacun reçoit son revenu. Tous les `age` secondes, les monstres montent d'un rang : plus de vie (×hp), plus chers et plus rentables (×cost).
+// Au rang `storm`, mort subite : à chaque minute les portails envoient aussi un groupe gratuit dans les deux camps, pour qu'une partie finisse toujours.
+export const DUEL = { every: 60, income: 100, prep: 60, age: 80, hp: 1.5, cost: 1.18, bounty: .25, gap: .45, crowd: 40, storm: 14 };
+// Groupes à envoyer : nombre, prix, revenu gagné par minute, vie par rapport au monstre de base, rang à atteindre.
+export const SENDS = {
+  gobelin:    { n: 5, cost: 20, income: 5, hp: .55, rank: 0 },
+  loup:       { n: 6, cost: 30, income: 7, hp: .75, rank: 0 },
+  brute:      { n: 3, cost: 45, income: 10, hp: .7, rank: 1 },
+  gargouille: { n: 4, cost: 50, income: 11, hp: .8, rank: 1 },
+  chaman:     { n: 4, cost: 70, income: 15, hp: 1, rank: 2 },
+  golem:      { n: 4, cost: 90, income: 19, hp: .9, rank: 2 },
+  colosse:    { n: 1, cost: 130, income: 26, hp: 1.6, rank: 3 },
+  dragon:     { n: 1, cost: 160, income: 31, hp: 1.3, rank: 4 },
+};
+export const SEND_IDS = Object.keys(SENDS);
 
 export const DIFFICULTY = {
   facile:    { name: 'Facile', hp: .75, gold: 230, lives: 25 },

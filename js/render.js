@@ -74,17 +74,18 @@ const col = h => new THREE.Color(h);
 const PAL = { gold: col(0xffc63a), fire: col(0xff7a26), smoke: col(0x8a8590), ice: col(0x9fe6ff), violet: col(0xc07aff), bolt: col(0xa8f4ff), green: col(0x6affa0), dust: col(0xd8b98a), red: col(0xff4a3a), white: col(0xffffff), stone: col(0xaaa6a8) };
 
 export class Renderer3D {
-  constructor(parent) {
-    const mat = makeMaterial(), ghost = makeMaterial({ transparent: true, opacity: .55, depthWrite: false });
-    this.mat = mat; const b = this.b = new Batch(parent, true);
-    this.geo = {};
+  // `twin` : un autre rendu dont on reprend les modèles, pour l'arène adverse (sans ombres).
+  constructor(parent, twin) {
+    const mat = twin?.mat || makeMaterial(), ghost = makeMaterial({ transparent: true, opacity: .55, depthWrite: false });
+    this.mat = mat; const b = this.b = new Batch(parent, !twin);
+    this.geo = {}; this.foes = twin?.foes || Object.fromEntries(Object.keys(ENEMIES).map(e => [e, enemyGeometry(e)])); this.props = twin?.props || propGeometries();
     for (const t of TOWER_IDS) for (let l = 1; l <= maxLevel(TOWERS[t]); l++) {
-      const g = this.geo[t + l] = towerGeometry(t, l);
+      const g = this.geo[t + l] = twin?.geo[t + l] || towerGeometry(t, l);
       b.define(t + l, g.base, mat); if (g.head) b.define(t + l + 'h', g.head, mat);
       if (l === 1) { b.define(t + 'g', g.base, ghost, { shadow: false, order: 3 }); if (g.head) b.define(t + 'gh', g.head, ghost, { shadow: false, order: 3 }); }
     }
-    for (const e in ENEMIES) b.define(e, enemyGeometry(e), mat);
-    const pr = propGeometries(); for (const k in pr) if (k === 'step') b.define(k, pr[k], decalMaterial(THREE.MeshBasicMaterial), { shadow: false, order: 1 }); else if (k === 'splat') b.define(k, pr[k], decalMaterial(), { shadow: false, receive: true, order: 1 }); else b.define(k, pr[k], mat, { shadow: ['ball', 'bones', 'rubble'].includes(k) });
+    for (const e in ENEMIES) b.define(e, this.foes[e], mat);
+    const pr = this.props; for (const k in pr) if (k === 'step') b.define(k, pr[k], decalMaterial(THREE.MeshBasicMaterial), { shadow: false, order: 1 }); else if (k === 'splat') b.define(k, pr[k], decalMaterial(), { shadow: false, receive: true, order: 1 }); else b.define(k, pr[k], mat, { shadow: ['ball', 'bones', 'rubble'].includes(k) });
     const bar = new THREE.PlaneGeometry(1, 1).translate(.5, 0, 0);
     b.define('barB', bar, new THREE.MeshBasicMaterial({ color: 0x1c1418 }), { shadow: false, order: 4 });
     b.define('barF', bar, new THREE.MeshBasicMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), { shadow: false, order: 5 });
@@ -136,7 +137,7 @@ export class Renderer3D {
       const boss = d.def.boss; this.die(d); this.burst('shard', boss ? 40 : 9, d.x, d.y + .3, d.z, boss ? 4 : 2.2, .7, boss ? 2 : 1.1, BLOOD[d.type]); this.burst('puff', boss ? 14 : 3, d.x, d.y + .25, d.z, boss ? 2 : .8, .5, boss ? 2 : 1.1, PAL.smoke, -.6);
       this.burst('spark', boss ? 30 : 4, d.x, d.y + .4, d.z, boss ? 4 : 2, .8, 1.2, PAL.gold, 7);
     } else if (type === 'income') this.burst('spark', 14, d.x, .5, d.z, 2.2, .9, 1.2, PAL.gold, 5);
-    else if (type === 'interest') { const [x, z] = maze ? [0, GOAL_Z] : PATH[PATH.length - 1]; this.burst('spark', Math.min(26, 8 + d.gain), x, maze ? .2 : 1.1, z, 2.4, 1, 1.4, PAL.gold, 5); }
+    else if (type === 'interest' || type === 'pay') { const [x, z] = maze ? [0, GOAL_Z] : PATH[PATH.length - 1]; this.burst('spark', Math.min(26, 8 + d.gain), x, maze ? .2 : 1.1, z, 2.4, 1, 1.4, PAL.gold, 5); }
     else if (type === 'heal') this.burst('spark', 12, d.x, d.y + .6, d.z, 1.7, .6, 1, PAL.green, -.5);
     else if (type === 'leak') this.burst('spark', 26, d.x, d.y + .5, d.z, 3, .7, 1.8, PAL.red, 4);
     else if (type === 'spawn' || type === 'respawn') this.burst('spark', d.def.boss ? 30 : 5, d.x, d.y + .6, d.z, 1.8, .5, 1.1, PAL.violet, 0);
@@ -223,7 +224,7 @@ const BLOOD = { gobelin: col(0x55781c), chaman: col(0x55781c), loup: col(0x84160
 const BAR = [col(0x6fe04a), col(0xffc42e), col(0xff4a34)];
 
 // Vignettes des bâtiments, rendues une fois au démarrage pour les menus.
-export function makeIcons(renderer, geo, size = 144) {
+export function makeIcons(renderer, geo, foes, size = 144) {
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(26, 1, .1, 20), out = {}, mat = makeMaterial();
   scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a90, 2.2)); const s = new THREE.DirectionalLight(0xfff0d8, 2.6); s.position.set(-2, 4, 3); scene.add(s);
   const old = renderer.getSize(new THREE.Vector2()), pr = renderer.getPixelRatio(); renderer.setPixelRatio(1); renderer.setSize(size, size, false); renderer.setClearColor(0, 0);
@@ -231,6 +232,11 @@ export function makeIcons(renderer, geo, size = 144) {
     const l = Math.min(2, maxLevel(TOWERS[t])), h = TOWERS[t].h[l - 1], g = new THREE.Group(); g.add(new THREE.Mesh(geo[t + l].base, mat)); if (geo[t + l].head) { const m = new THREE.Mesh(geo[t + l].head, mat); m.position.y = h; m.rotation.y = .5; g.add(m); }
     scene.add(g); const top = h + (TOWERS[t].building ? .15 : .28), d = Math.max(1.2, top) * 2.7; cam.position.set(d * .42, top * .5 + d * .5, d * .76); cam.lookAt(0, top * .46, 0); renderer.render(scene, cam); scene.remove(g);
     const c = document.createElement('canvas'); c.width = c.height = size; c.getContext('2d').drawImage(renderer.domElement, 0, 0); out[t] = c;
+  }
+  for (const e in foes) {
+    const m = new THREE.Mesh(foes[e], mat), B = new THREE.Box3().setFromBufferAttribute(foes[e].attributes.position), c = B.getCenter(new THREE.Vector3()), d = Math.max(B.max.y - B.min.y, (B.max.x - B.min.x) * .8, (B.max.z - B.min.z) * .8) * 2.7;
+    m.rotation.y = .55; scene.add(m); cam.position.set(0, c.y + d * .3, d); cam.lookAt(0, c.y, 0); renderer.render(scene, cam); scene.remove(m);
+    const k = document.createElement('canvas'); k.width = k.height = size; k.getContext('2d').drawImage(renderer.domElement, 0, 0); out[e] = k;
   }
   renderer.setPixelRatio(pr); renderer.setSize(old.x, old.y, false); return out;
 }

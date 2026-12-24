@@ -38,6 +38,8 @@ const S = {
   horn: [0, c => [[147, 0], [220, .28], [294, .56]].forEach(([f, t]) => { tone(c, 'sawtooth', f, f, .7, .2, t); tone(c, 'sawtooth', f * 1.005, f, .7, .2, t); tone(c, 'sine', f / 2, f / 2, .7, .4, t); })],
   clear: [0, c => [392, 494, 587, 784].forEach((f, i) => tone(c, 'triangle', f, f, .45, .3, i * .1))],
   leak: [.12, c => { tone(c, 'sawtooth', 330, 90, .4, .35); tone(c, 'sine', 85, 48, .5, .9); }],
+  send: [.1, c => { tone(c, 'sawtooth', 110, 175, .3, .3); tone(c, 'sawtooth', 165, 262, .3, .2, .08); hiss(c, 'bandpass', 300, 900, .3, .4, 0, 2); }],
+  strike: [.25, c => { tone(c, 'triangle', 660, 660, .1, .3); tone(c, 'triangle', 990, 990, .22, .3, .09); }],
   won: [0, c => [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => { tone(c, 'triangle', f, f, .6, .35, i * .16); tone(c, 'sine', f / 2, f / 2, .6, .35, i * .16); })],
   lost: [0, c => [392, 349, 311, 233, 196].forEach((f, i) => tone(c, 'sawtooth', f, f * .98, .8, .2, i * .3))],
 };

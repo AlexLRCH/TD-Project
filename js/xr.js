@@ -1,6 +1,7 @@
 // Tout ce qui concerne le casque : session, manettes, saisie de la carte, placement des panneaux.
 import * as THREE from 'three';
 import { TOWER_SCALE } from './config.js';
+import { RIVAL } from './world.js';
 
 const BOARD_SCALE = 6.2, TABLE_SCALE = 7.6;    // unités de jeu par mètre : la carte fait environ 2,6 m de large, 2,1 m sur une table
 const MIN_S = 2.2, MAX_S = 30, TILT = .42, MAX_TILT = 1.15;   // inclinaison de la carte vers le joueur, en radians
@@ -44,9 +45,9 @@ export class XR {
 
   // ---- Déplacer la carte : en réalité c'est le joueur « géant » (rig) qui bouge ----
   recenter() {
-    const f = A.set(-Math.sin(this.headYaw), 0, -Math.cos(this.headYaw)), p = this.headPhys, flat = this.passthrough, c = B.copy(p).addScaledVector(f, flat ? 1 : 1.02); c.y = Math.max(.4, p.y - (flat ? .7 : .6)); this.homeScale = flat ? TABLE_SCALE : BOARD_SCALE;
+    const f = A.set(-Math.sin(this.headYaw), 0, -Math.cos(this.headYaw)), p = this.headPhys, flat = this.passthrough, c = B.copy(p).addScaledVector(f, flat ? 1 : 1.02); c.y = Math.max(.4, p.y - (flat ? .7 : .6)); const spy = this.app.ui.spy; this.homeScale = (flat ? TABLE_SCALE : BOARD_SCALE) * (spy ? RIVAL.scale : 1);      // `spy` : on se place devant l'arène adverse, à la même taille que la nôtre
     // En réalité mixte la carte reste à plat, comme posée sur une table.
-    this.yaw = this.tiltDir = this.headYaw; this.tilt = flat ? 0 : TILT; this.orient(); this.rig.scale.setScalar(this.homeScale); this.setPivot(c, W1.set(0, 0, 0)); this.panelsPlaced = false;
+    this.tiltDir = this.headYaw; this.yaw = this.headYaw - (spy ? RIVAL.yaw : 0); this.tilt = (flat ? 0 : TILT) - (spy ? RIVAL.tilt : 0); this.orient(); this.rig.scale.setScalar(this.homeScale); this.setPivot(c, spy ? W1.set(...RIVAL.at) : W1.set(0, 0, 0)); this.panelsPlaced = false;
   }
   // Oriente la carte : rotation sur elle-même (yaw), puis inclinaison vers le joueur (tilt). Le rig en est l'inverse.
   orient() {

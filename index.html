@@ -25,20 +25,20 @@ h1,h2{font-family:Almendra,Georgia,serif;font-weight:700;color:#ffdf94;margin:0;
 [data-menu=title] #title,[data-menu=pause] #pause,[data-menu=end] #end{display:grid}
 .menu p{margin:0;color:var(--dim)}.row{display:flex;gap:8px}.row button{flex:1;padding-inline:8px}.menu>button{font-size:21px;min-height:52px}
 #hud{position:fixed;inset:0;pointer-events:none;display:none}[data-menu=""] #hud,[data-menu=pause] #hud{display:block}#hud .panel,#hud button{pointer-events:auto}
-#left{position:absolute;left:12px;top:12px;display:grid;gap:6px;justify-items:start}#interest,#route{margin:0;padding:3px 14px;border-radius:20px;font-size:16px;font-variant-numeric:tabular-nums;background:#2b1912cc}#route.bad{background:#8d2f28}#interest{background:linear-gradient(90deg,#6b4a12e6 var(--p,0%),#2b1912cc var(--p,0%))}#interest.paid{background:#6b4a12;color:#ffd968;font-weight:800}
+#left{position:absolute;left:12px;top:12px;display:grid;gap:6px;justify-items:start}#interest,#route,#rank{margin:0;padding:3px 14px;border-radius:20px;font-size:16px;font-variant-numeric:tabular-nums;background:#2b1912cc}#route.bad{background:#8d2f28}#interest{background:linear-gradient(90deg,#6b4a12e6 var(--p,0%),#2b1912cc var(--p,0%))}#interest.paid{background:#6b4a12;color:#ffd968;font-weight:800}
 #stats{display:flex;gap:20px;padding:9px 18px;font-size:23px;font-weight:800;font-variant-numeric:tabular-nums}#stats span{display:flex;align-items:center;gap:7px}#stats small{font-size:17px;font-weight:400;color:var(--dim)}
 #gold{color:#ffd968}.coin{width:18px;height:18px;border-radius:50%;background:#f6c343;border:3px solid #a86f14}.heart{width:20px;height:18px;fill:#e8463c}
 #top{position:absolute;right:12px;top:12px;display:flex;gap:8px}
 #dock{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:flex;gap:12px;padding:12px;max-width:calc(100% - 24px)}
-#cards{display:flex;gap:6px}.card{display:grid;justify-items:center;width:82px;padding:4px 2px 7px;font-size:16px;border-color:#8a6236}.card canvas{width:58px;height:58px}.card b{color:#ffd968;font-weight:800}.card.on{background:var(--sel);border-color:#fff3cf}.card.poor canvas{opacity:.4}.card.poor b{color:#ff9682}
+#cards,#sends{display:flex;gap:6px}.card i{font:800 14px/1 "Alegreya Sans",system-ui,sans-serif;color:#9be27a}#sends .card{width:92px;align-content:start;gap:0}#sends .card span{font-size:15px;white-space:nowrap}#sends .card canvas{width:44px;height:44px}#sends .card:disabled canvas{opacity:.25}#sends .card:disabled b{color:inherit;font-weight:400}.card{display:grid;justify-items:center;width:82px;padding:4px 2px 7px;font-size:16px;border-color:#8a6236}.card canvas{width:58px;height:58px}.card b{color:#ffd968;font-weight:800}.card.on{background:var(--sel);border-color:#fff3cf}.card.poor canvas{opacity:.4}.card.poor b{color:#ff9682}
 #side{display:grid;gap:4px;width:236px;align-content:stretch}#waveBtn{display:grid;gap:3px;align-content:center;padding:6px 10px}#waveInfo{font-weight:400;font-size:15px}
-#hint{position:absolute;left:50%;bottom:152px;transform:translateX(-50%);margin:0;padding:3px 14px;border-radius:20px;background:#2b1912cc;font-size:16px;white-space:nowrap;max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis}
+#hint{pointer-events:none;position:absolute;left:50%;bottom:152px;transform:translateX(-50%);margin:0;padding:3px 14px;border-radius:20px;background:#2b1912cc;font-size:16px;white-space:nowrap;max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis}
 #tower{position:absolute;right:12px;top:72px;width:min(310px,calc(100% - 24px));padding:18px;display:grid;gap:10px}#tower h2{font-size:28px}#tower p{margin:0;color:var(--dim)}
 #tStats div{display:flex;gap:8px;align-items:baseline;padding:2px 0}#tStats span{flex:1;color:var(--dim)}#tStats i{font-style:normal;font-weight:800;color:#9be27a}
-#toast{position:absolute;left:50%;top:70px;transform:translate(-50%,-14px);opacity:0;transition:.25s;text-align:center;width:max-content;padding:10px 26px;max-width:calc(100% - 24px)}#toast.show{opacity:1;transform:translate(-50%,0)}#toastT{font:700 27px/1.1 Almendra,Georgia,serif;color:#ffdf94}
+#toast{pointer-events:none;position:absolute;left:50%;top:70px;transform:translate(-50%,-14px);opacity:0;transition:.25s;text-align:center;width:max-content;padding:10px 26px;max-width:calc(100% - 24px)}#toast.show{opacity:1;transform:translate(-50%,0)}#toastT{font:700 27px/1.1 Almendra,Georgia,serif;color:#ffdf94}
 #boot{position:fixed;inset:0;display:grid;place-items:center;font:700 34px Almendra,Georgia,serif;color:#4a2414}.ready #boot,.xr #hud,.xr .menu{display:none!important}
 claude-share:not(:defined){display:none}#keys{font-size:16px}#xrNote:empty{display:none}
-@media(max-width:940px){#dock{flex-direction:column;gap:8px;padding:8px;width:calc(100% - 24px)}#cards{overflow-x:auto}.card{flex:1 0 66px;width:auto}.card canvas{width:46px;height:46px}#side{width:auto}#hint{bottom:196px}#stats{gap:12px;font-size:20px;padding:8px 12px}#stats small{display:none}#top button{padding:8px 11px}#tower{top:auto;bottom:228px;padding:12px;gap:6px}}
+@media(max-width:940px){#dock{flex-direction:column;gap:8px;padding:8px;width:calc(100% - 24px)}#cards,#sends{overflow-x:auto}#sends .card{flex:1 0 88px}.card{flex:1 0 66px;width:auto}.card canvas{width:46px;height:46px}#side{width:auto}#hint{bottom:214px}#toast{top:170px}#stats{gap:12px;font-size:20px;padding:8px 12px}#stats small{display:none}#stats .foe small{display:inline;font-size:15px}#top{flex-wrap:wrap-reverse;flex-direction:row-reverse;max-width:190px}#top button{padding:8px 11px}#tower{top:auto;bottom:228px;padding:12px;gap:6px}}
 @media(max-width:600px){#title{top:auto;bottom:12px;transform:none;left:12px;padding:18px;gap:10px}#keys{display:none}}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
 </style>
@@ -48,17 +48,17 @@ claude-share:not(:defined){display:none}#keys{font-size:16px}#xrNote:empty{displ
 <canvas id="view" aria-label="Plateau de jeu en 3D"></canvas>
 
 <div id="hud">
-  <div id="left"><div id="stats" class="panel"><span><i class="coin"></i><b id="gold">0</b><small>or</small></span><span><svg class="heart" viewBox="0 0 20 18"><path d="M10 18C-4 8 3-3 10 4c7-7 14 4 0 14z"/></svg><b id="lives">0</b><small>vies</small></span><span><small>Vague</small><b id="waveN">0</b></span></div><p id="interest"></p><p id="route" hidden></p></div>
-  <div id="top"><button id="speedBtn" data-act="speed" aria-label="Vitesse du jeu">×1</button><button data-act="pause">Pause</button></div>
+  <div id="left"><div id="stats" class="panel"><span><i class="coin"></i><b id="gold">0</b><small>or</small></span><span><svg class="heart" viewBox="0 0 20 18"><path d="M10 18C-4 8 3-3 10 4c7-7 14 4 0 14z"/></svg><b id="lives">0</b><small>vies</small></span><span id="waveBox"><small id="waveL">Vague</small><svg id="waveH" class="heart" viewBox="0 0 20 18" hidden><path d="M10 18C-4 8 3-3 10 4c7-7 14 4 0 14z"/></svg><b id="waveN">0</b></span></div><p id="interest"></p><p id="rank" hidden></p><p id="route" hidden></p></div>
+  <div id="top"><button id="spyBtn" data-act="spy" hidden>Espionner</button><button id="speedBtn" data-act="speed" aria-label="Vitesse du jeu">×1</button><button data-act="pause">Pause</button></div>
   <div id="toast" class="panel" role="status"><div id="toastT"></div><div id="toastS"></div></div>
   <div id="tower" class="panel" hidden><h2 id="tName"></h2><p id="tLevel"></p><div id="tStats"></div><button id="upBtn" class="go" data-act="upgrade"></button><div class="row"><button id="sellBtn" class="bad" data-act="sell"></button><button data-act="close">Fermer</button></div></div>
   <p id="hint"></p>
-  <div id="dock" class="panel"><div id="cards"></div><div id="side"><button id="waveBtn" class="go" data-act="wave"><span></span><span id="waveInfo"></span></button></div></div>
+  <div id="dock" class="panel"><div id="cards"></div><div id="sends" hidden></div><div id="side"><button id="waveBtn" class="go" data-act="wave"><span></span><span id="waveInfo"></span></button></div></div>
 </div>
 
 <section id="title" class="menu panel">
-  <h1>Brumeval</h1><p>Repousse 20 vagues de monstres.</p>
-  <div class="row" role="group" aria-label="Mode de jeu"><button data-act="map:classique" data-map="classique">Classique</button><button data-act="map:labyrinthe" data-map="labyrinthe">Labyrinthe</button></div><p id="mapDesc"></p>
+  <h1>Brumeval</h1><p>Défends ton île contre les monstres.</p>
+  <div class="row" role="group" aria-label="Mode de jeu"><button data-act="map:classique" data-map="classique">Classique</button><button data-act="map:labyrinthe" data-map="labyrinthe">Labyrinthe</button><button data-act="map:duel" data-map="duel">Duel</button></div><p id="mapDesc"></p>
   <div class="row" role="group" aria-label="Difficulté"><button data-act="diff:facile" data-diff="facile">Facile</button><button data-act="diff:normal" data-diff="normal">Normal</button><button data-act="diff:difficile" data-diff="difficile">Difficile</button></div>
   <button id="vrBtn" class="go" data-act="vr" hidden>Entrer en VR</button><button id="arBtn" class="go" data-act="ar" hidden>Réalité mixte, dans ta pièce</button>
   <button id="playBtn" class="go" data-act="new">Jouer à l’écran</button><button id="loadBtn" data-act="load" hidden></button><button class="sound" data-act="sound"></button>
