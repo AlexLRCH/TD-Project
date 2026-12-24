@@ -1,7 +1,7 @@
 // Affichage des tours, monstres et effets. Tout passe par des lots d'instances : très peu d'appels de dessin, important sur Quest.
 import * as THREE from 'three';
 import { TOWERS, TOWER_IDS, ENEMIES, MAX_LEVEL, FLOOR, TOWER_SCALE as TS, COLS, ROWS, cellKey } from './config.js';
-import { PATH_CELLS } from './game.js';
+import { PATH, PATH_CELLS } from './game.js';
 import { towerGeometry, enemyGeometry, propGeometries, headSpin } from './models.js';
 
 export function makeMaterial(opts = {}) {
@@ -133,6 +133,7 @@ export class Renderer3D {
       const boss = d.def.boss; this.die(d); this.burst('shard', boss ? 40 : 9, d.x, d.y + .3, d.z, boss ? 4 : 2.2, .7, boss ? 2 : 1.1, BLOOD[d.type]); this.burst('puff', boss ? 14 : 3, d.x, d.y + .25, d.z, boss ? 2 : .8, .5, boss ? 2 : 1.1, PAL.smoke, -.6);
       this.burst('spark', boss ? 30 : 4, d.x, d.y + .4, d.z, boss ? 4 : 2, .8, 1.2, PAL.gold, 7);
     } else if (type === 'income') this.burst('spark', 14, d.x, .5, d.z, 2.2, .9, 1.2, PAL.gold, 5);
+    else if (type === 'interest') { const [x, z] = PATH[PATH.length - 1]; this.burst('spark', Math.min(26, 8 + d.gain), x, 1.1, z, 2.4, 1, 1.4, PAL.gold, 5); }
     else if (type === 'heal') this.burst('spark', 12, d.x, d.y + .6, d.z, 1.7, .6, 1, PAL.green, -.5);
     else if (type === 'leak') this.burst('spark', 26, d.x, d.y + .5, d.z, 3, .7, 1.8, PAL.red, 4);
     else if (type === 'spawn') this.burst('spark', d.def.boss ? 30 : 5, d.x, d.y + .6, d.z, 1.8, .5, 1.1, PAL.violet, 0);

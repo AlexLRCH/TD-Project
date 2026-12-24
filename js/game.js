@@ -1,7 +1,7 @@
 // Règles du jeu, sans aucun affichage : peut tourner seul (voir test/sim.mjs).
 import {
   COLS, ROWS, WAYPOINTS, DECOR, RESERVED, FLOOR, LANE, TOWER_SCALE, cellX, cellZ, vertX, vertZ, cellKey, MAX_LEVEL, TOWERS, ENEMIES, DIFFICULTY,
-  waveGroups, waveHp, waveBonus, bountyScale, LAST_WAVE, BREAK_TIME, SELL_RATIO,
+  waveGroups, waveHp, waveBonus, bountyScale, LAST_WAVE, BREAK_TIME, SELL_RATIO, INTEREST, INTEREST_TIME,
 } from './config.js';
 
 // ---- Chemin lissé, échantillonné à pas constant ----
@@ -68,7 +68,7 @@ export class Game {
     Object.assign(this, {
       difficulty, gold: D.gold, lives: D.lives, maxLives: D.lives, wave: 0, phase: 'play', endless: false,
       countdown: null, queue: [], pendingWaves: [], enemies: [], shots: [], towers: new Map(), time: 0, speed: 1, paused: false,
-      kills: 0, nextId: 1,
+      kills: 0, nextId: 1, interestIn: INTEREST_TIME, interestTotal: 0, interestLast: { gain: 0, at: -99 },
     });
     this.emit('reset', {});
   }
@@ -174,7 +174,16 @@ export class Game {
     if (this.enemies.some(e => e.dead)) this.enemies = this.enemies.filter(e => !e.dead);
 
     if (this.pendingWaves.length && !this.queue.length && !this.enemies.length) this.clearWaves();
+    if (this.phase === 'play' && this.wave) this.tickInterest(dt);
     if (this.countdown !== null && (this.countdown -= dt) <= 0) this.callWave();
+  }
+  // Intérêts : rien avant la première vague, sinon il suffirait d'attendre pour s'enrichir.
+  interestGain() { return Math.floor(this.gold * INTEREST); }
+  tickInterest(dt) {
+    if ((this.interestIn -= dt) > 0) return;
+    const gain = this.interestGain(); this.interestIn += INTEREST_TIME;
+    if (!gain) return;
+    this.gold += gain; this.interestTotal += gain; this.interestLast = { gain, at: this.time }; this.emit('interest', { gain });
   }
   clearWaves() {
     let bonus = 0, income = 0;
@@ -264,13 +273,13 @@ export class Game {
   // ---- Sauvegarde (entre deux vagues) ----
   serialize() {
     return {
-      v: SAVE_VERSION, difficulty: this.difficulty, gold: this.gold, lives: this.lives, wave: this.wave, endless: this.endless, kills: this.kills,
+      v: SAVE_VERSION, difficulty: this.difficulty, gold: this.gold, lives: this.lives, wave: this.wave, endless: this.endless, kills: this.kills, interestIn: this.interestIn, interestTotal: this.interestTotal,
       towers: [...this.towers.values()].map(t => [t.type, t.c, t.r, t.level]),
     };
   }
   load(s) {
     this.reset(DIFFICULTY[s.difficulty] ? s.difficulty : 'normal');
-    Object.assign(this, { gold: s.gold, lives: s.lives, wave: s.wave, endless: s.endless, kills: s.kills || 0 });
+    Object.assign(this, { gold: s.gold, lives: s.lives, wave: s.wave, endless: s.endless, kills: s.kills || 0, interestIn: s.interestIn > 0 ? s.interestIn : INTEREST_TIME, interestTotal: s.interestTotal || 0 });
     for (const [type, c, r, level] of s.towers) if (TOWERS[type] && this.isFree(c, r)) this.addTower(type, c, r, level);
     this.countdown = s.wave ? BREAK_TIME : null;
   }

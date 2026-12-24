@@ -1,6 +1,6 @@
 // Interface écran (souris ou tactile), pour jouer ou tester sans casque.
-import { TOWERS, TOWER_IDS, DIFFICULTY, LAST_WAVE, MAX_LEVEL } from './config.js';
-import { statLines, waveText, inPlay } from './panels.js';
+import { TOWERS, TOWER_IDS, DIFFICULTY, LAST_WAVE, MAX_LEVEL, INTEREST_TIME } from './config.js';
+import { statLines, waveText, inPlay, interestText, justPaid } from './panels.js';
 
 const $ = id => document.getElementById(id), set = (e, s) => { if (e.textContent !== s) e.textContent = s; };
 export function makeHud(app) {
@@ -13,6 +13,7 @@ export function makeHud(app) {
   return function update(inXR) {
     document.body.dataset.menu = ui.menu || ''; document.body.classList.toggle('xr', inXR);
     set($('gold'), String(game.gold)); set($('lives'), String(game.lives)); set($('waveN'), game.endless ? String(game.wave) : `${game.wave} / ${LAST_WAVE}`);
+    const paid = justPaid(game); set($('interest'), interestText(game)); $('interest').classList.toggle('paid', paid); $('interest').style.setProperty('--p', game.wave ? `${Math.round((1 - game.interestIn / INTEREST_TIME) * 100)}%` : '0%');
     for (const b of $('cards').children) { const t = b.dataset.act.slice(5); b.classList.toggle('on', ui.placing === t); b.classList.toggle('poor', game.gold < TOWERS[t].cost); b.setAttribute('aria-pressed', ui.placing === t); }
     const can = game.canCallWave(); $('waveBtn').disabled = !can; set($('waveBtn').firstElementChild, can ? `Lancer la vague ${game.wave + 1}${game.countdown !== null ? ` (${Math.ceil(game.countdown)} s)` : ''}` : inPlay(game.enemies.length));
     set($('waveInfo'), can ? waveText(game.wave + 1) : game.wave >= LAST_WAVE && !game.endless ? 'Dernière vague !' : 'Les monstres arrivent…'); set($('speedBtn'), '×' + game.speed);

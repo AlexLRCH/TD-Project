@@ -109,6 +109,7 @@ game.on((type, d) => {
   if (type === 'shoot') say(SHOT[d.def.attack], d, .4); else if (type === 'boom') say('boom', d, .5); else if (type === 'kill') say(d.def.boss ? 'boss' : 'kill', d, d.def.boss ? 1.4 : .6);
   else if (type === 'build' || type === 'upgrade' || type === 'sell') { say(type, d); app.xr.pulse(app.xr.pointer(), .7, 45); }
   else if (type === 'deny') { sfx('deny'); if (d.why === 'gold') toast('Pas assez d’or'); app.xr.pulse(app.xr.pointer(), .4, 90); }
+  else if (type === 'interest') sfx('interest', 0, .5);
   else if (type === 'leak') { say('leak', d); app.xr.pulse(app.xr.pointer(), 1, 160); app.xr.pulse(app.xr.other(), 1, 160); }
   else if (type === 'wave') { sfx('horn'); toast(waveInfo(d.n).some(w => w.boss) ? `Vague ${d.n} : un boss approche` : `Vague ${d.n}`, waveText(d.n), 3.2); }
   else if (type === 'clear' && game.phase === 'play') { sfx('clear'); toast('Vague repoussée', `+${d.bonus} or${d.income ? `, et +${d.income} or des mines` : ''}`); }

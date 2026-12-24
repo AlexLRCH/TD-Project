@@ -124,3 +124,5 @@ export const DIFFICULTY = {
 
 export const BREAK_TIME = 22;      // secondes entre deux vagues
 export const SELL_RATIO = .75;
+export const INTEREST = .02;       // part de l'or en réserve versée à chaque échéance
+export const INTEREST_TIME = 15;   // secondes entre deux échéances, dès la première vague

@@ -31,6 +31,7 @@ const S = {
   build: [0, c => { hiss(c, 'lowpass', 1100, 200, .13, .9); tone(c, 'sine', 190, 85, .16, .9); tone(c, 'triangle', 520, 520, .12, .3, .12); }],
   upgrade: [0, c => [523, 659, 784, 1047].forEach((f, i) => tone(c, 'triangle', f, f, .3, .32, i * .07))],
   sell: [0, c => [1200, 1500, 1150].forEach((f, i) => tone(c, 'square', f, f, .07, .13, i * .06))],
+  interest: [.3, c => [[1568, 0], [2093, .07], [2637, .14]].forEach(([f, t]) => { tone(c, 'sine', f, f, .22, .2, t); tone(c, 'triangle', f * 2, f * 2, .08, .06, t); })],
   deny: [.2, c => { tone(c, 'square', 160, 140, .11, .2); tone(c, 'square', 125, 105, .15, .2, .11); }],
   hover: [.03, c => tone(c, 'sine', 850, 850, .035, .09)],
   click: [.03, c => tone(c, 'triangle', 620, 430, .07, .35)],

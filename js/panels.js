@@ -1,6 +1,6 @@
 // Panneaux affichés dans le casque : dessinés sur un canvas 2D, posés sur un plan 3D, cliquables au rayon.
 import * as THREE from 'three';
-import { TOWERS, TOWER_IDS, DIFFICULTY, LAST_WAVE, MAX_LEVEL, waveInfo } from './config.js';
+import { TOWERS, TOWER_IDS, DIFFICULTY, LAST_WAVE, MAX_LEVEL, INTEREST, INTEREST_TIME, waveInfo } from './config.js';
 
 export const UI = { wood: '#2b1912', wood2: '#3d261a', gold: '#e3ad48', ink: '#fbeccd', dim: '#cdb48f', btn: '#5f3d26', btnH: '#8a5c37', go: '#3d7a33', goH: '#54a045', bad: '#8d2f28', badH: '#b44339', sel: '#2a5aa8', selH: '#3a72cc', off: '#45332a' };
 const TITLE = 'Almendra, Georgia, serif', TEXT = '"Alegreya Sans", system-ui, sans-serif';
@@ -17,6 +17,9 @@ export function statLines(game, t) {
   return out;
 }
 export const waveText = n => waveInfo(n).map(w => `${w.count} ${w.name.toLowerCase()}${w.boss && w.count > 1 ? 's' : ''}${w.tag ? ` (${w.tag})` : ''}`).join(', ');
+// Intérêts : la règle avant la première vague, puis ce que rapportera la prochaine échéance.
+export const justPaid = g => g.time - g.interestLast.at < 1.8 * g.speed;
+export const interestText = g => !g.wave ? `Intérêts : ${INTEREST * 100} % de ton or toutes les ${INTEREST_TIME} s` : justPaid(g) ? `Intérêts reçus : +${g.interestLast.gain} or` : `Intérêts : +${g.interestGain()} or dans ${Math.max(1, Math.ceil(g.interestIn))} s`;
 export const inPlay = n => `${n} monstre${n > 1 ? 's' : ''} en jeu`;
 
 class Panel {
@@ -56,19 +59,21 @@ const INV = new THREE.Matrix4(), O = new THREE.Vector3(), V = new THREE.Vector3(
 // app : { game, ui, icons, opts, save }
 export function makePanels(app) {
   const { game, ui, icons } = app;
-  const palette = new Panel(.27, 1024, 880, () => [game.gold, game.lives, game.wave, game.countdown === null ? '' : Math.ceil(game.countdown), game.speed, ui.placing, game.canCallWave(), game.enemies.length, game.phase].join(), p => {
+  const palette = new Panel(.27, 1024, 944, () => [game.gold, interestText(game), game.lives, game.wave, game.countdown === null ? '' : Math.ceil(game.countdown), game.speed, ui.placing, game.canCallWave(), game.enemies.length, game.phase].join(), p => {
     p.frame();
     p.coin(84, 82, 28); p.text(game.gold, 126, 84, 58, { w: 800, c: '#ffd968' }); p.heart(414, 80, 27); p.text(game.lives, 456, 84, 58, { w: 800, c: game.lives <= 5 ? '#ff7a66' : UI.ink });
     p.text(`Vague ${game.wave}${game.endless ? '' : ' / ' + LAST_WAVE}`, 980, 84, 46, { w: 700, a: 'right' });
+    const paid = justPaid(game); p.box(40, 130, 944, 52, 14, paid ? '#6b4a12' : UI.wood2); if (game.wave && !paid) p.box(40, 130, Math.max(28, 944 * (1 - Math.ceil(game.interestIn) / INTEREST_TIME)), 52, 14, '#5a3f1c');
+    p.text(interestText(game), 512, 157, 36, { a: 'center', w: paid ? 800 : 500, c: paid ? '#ffd968' : UI.ink, max: 900 });
     TOWER_IDS.forEach((t, i) => {
-      const x = 40 + (i % 4) * 238, y = 134 + (i / 4 | 0) * 262, sel = ui.placing === t, poor = game.gold < TOWERS[t].cost;
+      const x = 40 + (i % 4) * 238, y = 198 + (i / 4 | 0) * 262, sel = ui.placing === t, poor = game.gold < TOWERS[t].cost;
       p.button('pick:' + t, x, y, 226, 250, '', { kind: sel ? 'sel' : 'btn' }); p.g.globalAlpha = poor ? .45 : 1; p.g.drawImage(icons[t], x + 38, y + 4, 150, 150); p.g.globalAlpha = 1;
       p.text(TOWERS[t].short, x + 113, y + 172, 40, { a: 'center', w: 700 }); p.coin(x + 74, y + 217, 16); p.text(TOWERS[t].cost, x + 100, y + 219, 40, { w: 800, c: poor ? '#ff8c78' : '#ffd968' });
     });
-    p.button('pick:none', 40 + 3 * 238, 134 + 262, 226, 250, 'Pointer', { kind: ui.placing ? 'btn' : 'sel', size: 42, sub: 'améliorer, vendre' });
+    p.button('pick:none', 40 + 3 * 238, 198 + 262, 226, 250, 'Pointer', { kind: ui.placing ? 'btn' : 'sel', size: 42, sub: 'améliorer, vendre' });
     const n = game.wave + 1, can = game.canCallWave(), txt = game.phase !== 'play' ? '' : can ? waveText(n) : game.wave >= LAST_WAVE && !game.endless ? 'Dernière vague !' : 'Les monstres arrivent…';
-    p.button('wave', 40, 670, 632, 164, can ? `Lancer la vague ${n}${game.countdown !== null ? ` (${Math.ceil(game.countdown)} s)` : ''}` : inPlay(game.enemies.length), { kind: 'go', off: !can, size: 50, sub: txt });
-    p.button('speed', 688, 670, 140, 164, '×' + game.speed, { size: 60, sub: 'vitesse' }); p.button('pause', 844, 670, 140, 164, 'II', { size: 54, sub: 'pause' });
+    p.button('wave', 40, 734, 632, 164, can ? `Lancer la vague ${n}${game.countdown !== null ? ` (${Math.ceil(game.countdown)} s)` : ''}` : inPlay(game.enemies.length), { kind: 'go', off: !can, size: 50, sub: txt });
+    p.button('speed', 688, 734, 140, 164, '×' + game.speed, { size: 60, sub: 'vitesse' }); p.button('pause', 844, 734, 140, 164, 'II', { size: 54, sub: 'pause' });
   });
 
   const tower = new Panel(.3, 900, 720, () => { const t = ui.selected; return t ? [t.id, t.level, t.buff, game.gold >= (game.upgradeCost(t) ?? 0), t.kills].join() : ''; }, p => {
